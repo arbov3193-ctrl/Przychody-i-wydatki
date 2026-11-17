@@ -82,3 +82,6 @@ label.keep input{width:18px;height:18px;margin:0;padding:0;flex:none}
 .warn{color:var(--yellow)}
 .ph{display:none;margin-top:4px;line-height:1.5}.ph.on{display:block}
 .ph{display:none;margin-top:4px;line-height:1.5}.ph.on{display:block}
+/* «＋ Новая» category wherever one is picked */
+.chips button.newcat{border-style:dashed;background:transparent}
+.cats button.newcat{border-style:dashed;background:transparent;color:var(--muted)}

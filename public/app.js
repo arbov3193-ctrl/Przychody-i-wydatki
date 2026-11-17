@@ -163,7 +163,7 @@ function needCard() {
   const bud = budgetNeed(), notes = S.notes || {}, all = S.debts || [];
   const catRow = (x) => `<div class="cat" onclick="openPlan()"><div class="e">${x.c.emoji}</div><div class="sp"><div class="n">${esc(x.c.name)}${x.c.hidden ? " 🙈" : ""}</div>
     ${notes[x.c.id] ? `<div class="small note-t">${esc(notes[x.c.id])}</div>` : ""}</div>
-    <div class="r">${!x.lim ? `<span class="muted small">—</span>` : x.sp > x.lim
+    <div class="r">${x.sp > x.lim
       ? `<span class="neg">−${fmt0(x.sp - x.lim)}</span><div class="small neg" style="font-weight:600;white-space:nowrap">перерасход</div>`
       : `${fmt0(x.rest)}<div class="small muted" style="font-weight:400">из ${fmt0(x.lim)}</div>`}</div>${noteBtn(x.c.id, notes[x.c.id])}</div>`;
   const debtRow = (d) => { const i = all.indexOf(d); return `<div class="cat"><div class="e">${d.dir === "we" ? "💸" : "🤝"}</div><div class="sp" onclick="openDebt(${i})"><div class="n">${esc(d.name)}${secret && d.dir === "them" && !d.pub ? " 🙈" : ""}</div>
@@ -171,7 +171,8 @@ function needCard() {
     <div class="r">${fmt0(d.amount)}</div>${noteBtn("d:" + i, d.note)}<button class="mini" onclick="settleDebt(${i})">${d.dir === "we" ? "Отдали" : "Вернули"}</button></div>`; };
   return `<h2 id="budget">Бюджет — сколько надо</h2><div class="card">
     ${bud.cats.map(catRow).join("")}${bud.debts.map(debtRow).join("")}
-    <div class="row" style="gap:8px"><button class="btn ghost sp" onclick="openPlan()">🎯 Суммы</button><button class="btn ghost sp" onclick="openDebt(-1,'we')">＋ Отдать</button></div>
+    <div class="row" style="gap:8px"><button class="btn ghost sp" onclick="openPlan()">🎯 Суммы</button><button class="btn ghost sp" onclick="monthCatAdd()">＋ Категория</button></div>
+    <button class="btn ghost" style="margin-top:8px" onclick="openDebt(-1,'we')">＋ Отдать (долг, платёж)</button>
     <div class="small muted" style="margin-top:8px">Справа — сколько ещё надо по категории в этом месяце (лимит минус потраченное). Нажмите на категорию, чтобы поменять сумму, 📝 — заметка.</div></div>
     ${all.some((d) => d.dir === "them") ? `<h2 id="owed">Нам должны</h2><div class="card">${all.filter((d) => d.dir === "them").map(debtRow).join("")}</div>` : ""}
     ${S.role === "partner" || secret ? `<button class="btn ghost" onclick="openDebt(-1,'them')">🤝 ＋ Нам должны</button>` : ""}`;
@@ -360,11 +361,12 @@ function renderMonth() {
   const cats = S.categories.map((c) => {
     const sp = by[c.id] || 0, lim = (S.plan.limits || {})[c.id] || 0;
     if (!sp && !lim) return "";
-    const p = lim ? (sp / lim) * 100 : 0;
+    // no sum set = the budget is 0, so anything spent is over it
+    const p = lim ? (sp / lim) * 100 : sp ? 101 : 0;
     return `<div class="cat" onclick="catHistory('${c.id}')"><div class="e">${c.emoji}</div><div class="sp"><div class="row"><span class="n">${esc(c.name)}</span><span class="sp"></span>
-      <span class="r">${fmt0(sp)}${lim ? `<span class="muted small"> / ${fmt0(lim)}</span>` : ""}</span></div>
-      ${lim ? `<div class="bar ${p > 100 ? "over" : p > 85 ? "warn" : ""}"><i style="width:${Math.min(100, p)}%"></i></div>
-      <div class="small muted" style="margin-top:3px">${lim - sp >= 0 ? "осталось " + fmt0(lim - sp) : "перерасход " + fmt0(sp - lim)}</div>` : ""}</div></div>`;
+      <span class="r">${fmt0(sp)}<span class="muted small"> / ${fmt0(lim)}</span></span></div>
+      <div class="bar ${p > 100 ? "over" : p > 85 ? "warn" : ""}"><i style="width:${Math.min(100, p)}%"></i></div>
+      <div class="small ${lim - sp >= 0 ? "muted" : "neg"}" style="margin-top:3px">${lim - sp >= 0 ? "осталось " + fmt0(lim - sp) : "перерасход " + fmt0(sp - lim)}${lim ? "" : " · бюджет 0 — задайте в «Суммах»"}</div></div></div>`;
   }).join("");
   const other = Object.keys(by).filter((k) => !S.categories.some((c) => c.id === k));
   app.innerHTML = monthHeader() + balanceCard() + billsCard() + needCard() + `
@@ -394,7 +396,7 @@ function renderInbox() {
       return `<div class="card"><div class="row"><div class="sp"><div class="a big" style="font-size:26px">${fmt(t.amount)}</div>
         <div class="muted small">${esc(t.merchant || "без названия")} · ${esc(t.who || "")} · ${t.date.slice(8, 10)}.${t.date.slice(5, 7)}</div></div>
         <button class="btn ghost" style="width:auto;margin:0;padding:8px 12px" onclick="dropInbox('${t.id}')">🗑</button></div>
-        <div class="chips">${cats.map((c) => `<button class="${c.id === sug ? "sug" : ""}" onclick="sortInbox('${t.id}','${c.id}')">${c.emoji} ${esc(c.name)}</button>`).join("")}</div></div>`;
+        <div class="chips">${cats.map((c) => `<button class="${c.id === sug ? "sug" : ""}" onclick="sortInbox('${t.id}','${c.id}')">${c.emoji} ${esc(c.name)}</button>`).join("")}<button class="newcat" onclick="sortInboxNew('${t.id}')">＋ Новая</button></div></div>`;
     }).join("");
 }
 window.sortInbox = async (id, cat) => {
@@ -571,7 +573,7 @@ window.readShots = async (files) => {
     ${found.map((t, i) => `<div class="shot"><input type="checkbox" id="sh${i}" ${t.dup ? "" : "checked"}>
       <div class="sp"><div class="row" style="gap:8px"><input id="shm${i}" class="sp" value="${esc(t.merchant)}" placeholder="Магазин"><b>${fmt(t.amount)}</b></div>
         <div class="row" style="gap:8px;margin-top:4px"><span class="small muted sp">${t.date.slice(8, 10)}.${t.date.slice(5, 7)}${t.bank ? " · " + esc(t.bank) : ""}</span>
-        <select id="shc${i}">${[`<option value="">📥 Разобрать</option>`, ...S.categories.map((c) => `<option value="${c.id}" ${c.id === t.cat ? "selected" : ""}>${c.emoji} ${esc(c.name)}</option>`)].join("")}</select></div></div></div>`).join("")}
+        <select id="shc${i}" onchange="shotCatNew(this)">${[`<option value="">📥 Разобрать</option>`, ...S.categories.map((c) => `<option value="${c.id}" ${c.id === t.cat ? "selected" : ""}>${c.emoji} ${esc(c.name)}</option>`), `<option value="__new">＋ Новая категория…</option>`].join("")}</select></div></div></div>`).join("")}
     ${incomes.length ? `<h2>Поступления → «Доходы»</h2><div class="small muted">Уже записанные и пополнения через банкомат (свои же деньги) сняты.</div>
     ${incomes.map((t, i) => `<div class="shot"><input type="checkbox" id="si${i}" ${t.dup || t.own ? "" : "checked"}>
       <div class="sp"><div class="row" style="gap:8px"><input id="sim${i}" class="sp" value="${esc(t.merchant)}" placeholder="Откуда"><b class="pos">+${fmt(t.amount)}</b></div>
@@ -1155,7 +1157,7 @@ function drawAdd() {
   openSheet(`<div class="row"><b class="sp">Новая трата</b><button class="btn ghost" style="width:auto;margin:0;padding:8px 12px" onclick="closeSheet()">✕</button></div>
     <div class="amount">${d.amount ? esc(d.amount.replace(".", ",")) : "0"} zł</div>
     <div class="pad">${["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "⌫"].map((k) => `<button onclick="key('${k}')">${k}</button>`).join("")}</div>
-    <div class="cats">${S.categories.map((c) => `<button class="${d.cat === c.id ? "on" : ""}" onclick="pickCat('${c.id}')"><span>${c.emoji}</span>${esc(c.name)}${c.hidden ? " 🙈" : ""}</button>`).join("")}</div>
+    <div class="cats">${S.categories.map((c) => `<button class="${d.cat === c.id ? "on" : ""}" onclick="pickCat('${c.id}')"><span>${c.emoji}</span>${esc(c.name)}${c.hidden ? " 🙈" : ""}</button>`).join("")}<button class="newcat" onclick="addCatNew()"><span>＋</span>Новая</button></div>
     <input id="note" placeholder="Заметка (необязательно)" value="${esc(d.note)}" oninput="draft.note=this.value">
     <div class="chips">${[["Сегодня", todayIso()], ["Вчера", shiftDay(todayIso(), -1)]].map(([n, v]) => `<button class="${d.date === v ? "sug" : ""}" onclick="draft.date='${v}';drawAdd()">${n}</button>`).join("")}
       <input type="date" style="width:auto;margin:0;padding:6px 10px" value="${d.date}" onchange="draft.date=this.value"></div>
@@ -1193,7 +1195,7 @@ window.openEdit = (id) => {
     <label>Сумма, zł</label><input id="eAmount" inputmode="decimal" value="${String(t.amount).replace(".", ",")}">
     <label>Заметка</label><input id="eNote" value="${esc(t.note)}">
     <label>Дата</label><input id="eDate" type="date" value="${t.date}">
-    <label>Категория</label><div class="cats">${S.categories.map((c) => `<button class="${t.cat === c.id ? "on" : ""}" onclick="document.querySelectorAll('#sheet .cats button').forEach(b=>b.classList.remove('on'));this.classList.add('on');this.dataset.pick=1" data-id="${c.id}"><span>${c.emoji}</span>${esc(c.name)}</button>`).join("")}</div>
+    <label>Категория</label><div class="cats">${S.categories.map((c) => `<button class="${t.cat === c.id ? "on" : ""}" onclick="document.querySelectorAll('#sheet .cats button').forEach(b=>b.classList.remove('on'));this.classList.add('on');this.dataset.pick=1" data-id="${c.id}"><span>${c.emoji}</span>${esc(c.name)}</button>`).join("")}<button class="newcat" onclick="editCatNew(this)"><span>＋</span>Новая</button></div>
     ${t.rc ? `<label>Чек</label><img class="rcthumb" data-rc="${t.rc}" data-thumb="1" onclick="openReceipt('${t.rc}')">` : ""}
     <button class="btn ghost" onclick="pickReceipt('tx:${id}')">${t.rc ? "📎 Заменить фото чека" : "📎 Прикрепить фото чека"}</button>
     <button class="btn" onclick="saveEdit('${id}')">Сохранить</button>
@@ -1238,14 +1240,49 @@ window.planHide = async (id) => {
   try { await api("/categories", { categories: S.categories }); openPlan(draft); toast(c.hidden ? "🙈 Скрыто" : "Снова видно"); }
   catch (e) { c.hidden = !c.hidden; toast("Нет связи — попробуйте ещё раз"); }
 };
-window.planCatAdd = async () => {
-  const draft = planDraft();
-  const raw = (prompt("Название категории (можно с эмодзи в начале, например «🎂 День рождения»):") || "").trim();
-  if (!raw) return;
+// a new category from anywhere («🎂 День рождения» → 🎂 + the name); its budget is 0 until a sum is set in «Суммы»
+async function newCategory() {
+  const raw = (prompt("Новая категория (можно с эмодзи в начале, например «🎂 День рождения»):") || "").trim();
+  if (!raw) return null;
   const m = raw.match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*(.*)$/u);
   const c = { id: Math.random().toString(36).slice(2, 8), emoji: m ? m[1] : "🏷", name: (m ? m[2] : raw).slice(0, 24) || raw.slice(0, 24) };
-  try { await api("/categories", { categories: [...S.categories, c] }); S.categories.push(c); openPlan(draft); setTimeout(() => document.querySelector(`.lim[data-id="${c.id}"]`)?.focus(), 50); }
-  catch (e) { toast("Нет связи — попробуйте ещё раз"); }
+  try {
+    await api("/categories", { categories: [...S.categories, c] });
+    S.categories.push(c);
+    if (SF && SF !== S && SF.categories !== S.categories) SF.categories.push(c);
+    toast(`${c.emoji} ${c.name} — добавлена`);
+    return c;
+  } catch (e) { toast("Нет связи — попробуйте ещё раз"); return null; }
+}
+window.planCatAdd = async () => {
+  const draft = planDraft();
+  const c = await newCategory();
+  if (c) { openPlan(draft); setTimeout(() => document.querySelector(`.lim[data-id="${c.id}"]`)?.focus(), 50); }
+};
+// from «Месяц»: make it, then «Суммы» opens on it to set its budget
+window.monthCatAdd = async () => { const c = await newCategory(); if (!c) return; render(); openPlan(); setTimeout(() => document.querySelector(`.lim[data-id="${c.id}"]`)?.focus(), 50); };
+// while sorting a payment from «Разобрать»: make it and put the payment there
+window.sortInboxNew = async (id) => { const c = await newCategory(); if (c) sortInbox(id, c.id); };
+// in the «new expense» sheet: make it and pick it (what was typed stays)
+window.addCatNew = async () => { const c = await newCategory(); if (c) { draft.cat = c.id; drawAdd(); } };
+// in the «expense» sheet: make it and mark it, without drawing the sheet anew
+window.editCatNew = async (btn) => {
+  const c = await newCategory();
+  if (!c) return;
+  document.querySelectorAll("#sheet .cats button").forEach((b) => b.classList.remove("on"));
+  const b = document.createElement("button");
+  b.className = "on"; b.dataset.id = c.id; b.innerHTML = `<span>${c.emoji}</span>${esc(c.name)}`;
+  b.onclick = () => { document.querySelectorAll("#sheet .cats button").forEach((x) => x.classList.remove("on")); b.classList.add("on"); };
+  btn.before(b);
+};
+// on the screenshot sheet: make it and offer it in every row
+window.shotCatNew = async (sel) => {
+  if (sel.value !== "__new") return;
+  sel.value = "";
+  const c = await newCategory();
+  if (!c) return;
+  document.querySelectorAll('select[id^="shc"]').forEach((x) => { const o = document.createElement("option"); o.value = c.id; o.textContent = `${c.emoji} ${c.name}`; x.querySelector('option[value="__new"]').before(o); });
+  sel.value = c.id;
 };
 window.planLeft = () => {
   const inc = Number(String($("#pIncome").value).replace(",", ".")) || 0;
