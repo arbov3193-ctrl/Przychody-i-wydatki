@@ -73,6 +73,7 @@ async function load() {
     if (String(e.message) === "key") return askNewKey();
   }
   render();
+  showAlarm();
 }
 
 // the key was changed on the other phone: this one needs the new link
@@ -368,6 +369,53 @@ function remWhen(r) {
 const dt = (ms) => new Date(ms).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 // due: it rang (or its time came) and is not marked yet
 const isDue = (r) => !r.finished && (r.pending || (r.occAt && r.occAt <= Date.now()));
+// ringing: due and not put off right now — the alarm screen is shown for it
+const isRinging = (r) => isDue(r) && !(r.snoozedUntil > Date.now());
+
+// The alarm screen: over everything, only «Сделал» or «Отложить» close it. It comes up whenever the app is opened (or the
+// notification tapped) while a reminder rings, and beeps if the phone lets a page play sound.
+let alarmOn = "", beep = null;
+function showAlarm() {
+  const r = (S && S.reminders || []).find(isRinging);
+  const el = $("#alarm");
+  if (!r) { el.classList.remove("on"); alarmOn = ""; stopBeep(); return; }
+  if (alarmOn === r.id && el.classList.contains("on")) return;
+  alarmOn = r.id;
+  const now = new Date();
+  el.innerHTML = `<div class="al-in"><div class="al-time">${now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</div>
+    <div class="al-bell">⏰</div><div class="al-title">${esc(r.title)}</div>
+    ${r.note ? `<div class="al-note">${esc(r.note)}</div>` : ""}
+    <div class="al-when">${r.occAt ? "с " + dt(r.occAt) : ""}</div>
+    <button class="al-done" onclick="alarmDone('${r.id}')">✅ Сделал</button>
+    <div class="al-snooze">${[[5, "5 мин"], [15, "15 мин"], [60, "1 час"], ["morning", "Завтра утром"]].map(([v, n]) => `<button onclick="alarmSnooze('${r.id}', ${typeof v === "string" ? `'${v}'` : v})">⏰ ${n}</button>`).join("")}</div></div>`;
+  el.classList.add("on");
+  startBeep();
+}
+function startBeep() {
+  try {
+    stopBeep();
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume();
+    let n = 0;
+    const tick = () => {
+      if (ctx.state !== "running" || n++ > 40) return;   // about 30 seconds, then quiet (the notification keeps repeating)
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = n % 2 ? 880 : 988; g.gain.value = 0.25;
+      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.35);
+    };
+    beep = { ctx, t: setInterval(tick, 700) };
+    tick();
+    // a page may only make sound after a touch: the first touch on the alarm screen starts it
+    $("#alarm").addEventListener("touchstart", () => ctx.resume(), { once: true });
+  } catch (e) {}
+}
+function stopBeep() { if (beep) { clearInterval(beep.t); try { beep.ctx.close(); } catch (e) {} beep = null; } }
+window.alarmDone = async (id) => { stopBeep(); await remCall(id, { done: true }, "✅ Отмечено"); $("#alarm").classList.remove("on"); alarmOn = ""; showAlarm(); };
+window.alarmSnooze = async (id, v) => {
+  stopBeep();
+  await remCall(id, { snooze: v }, v === "morning" ? "⏰ Напомню завтра в 9:00" : `⏰ Напомню через ${v >= 60 ? v / 60 + " ч" : v + " мин"}`);
+  $("#alarm").classList.remove("on"); alarmOn = ""; showAlarm();
+};
 function dueReminders() {
   return (S.reminders || []).filter(isDue).map((r) => `<div class="card remdue"><div class="row"><span style="font-size:26px">⏰</span><div class="sp"><b>${esc(r.title)}</b>
     <div class="small muted">${r.note ? esc(r.note) + " · " : ""}с ${dt(r.occAt)}${r.nextAt > Date.now() ? ` · напомню снова ${dt(r.nextAt)}` : ""}</div></div></div>
@@ -388,6 +436,7 @@ function remindersCard() {
 window.openReminder = (id) => {
   const r = (S.reminders || []).find((x) => x.id === id);
   if (!r) return toast("Напоминание не найдено");
+  if (isRinging(r) && alarmOn === "") { showAlarm(); if (alarmOn) return; }
   openSheet(`<div class="row"><b class="sp">⏰ ${esc(r.title)}</b><button class="btn ghost" style="width:auto;margin:0;padding:8px 12px" onclick="closeSheet()">✕</button></div>
     ${r.note ? `<div style="margin-top:8px;white-space:pre-wrap">${esc(r.note)}</div>` : ""}
     <div class="small muted" style="margin-top:6px">${remWhen(r)}${r.for === "all" ? " · обоим" : " · только мне"}</div>
@@ -421,7 +470,7 @@ window.editReminder = (id) => {
     <div id="rmMonthly" class="rmk"><label>Число месяца</label><select id="rmDay">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${r.day === i + 1 ? "selected" : ""}>${i + 1 === 31 ? "последний день" : i + 1}</option>`).join("")}</select></div>
     <div id="rmYearly" class="rmk"><label>Месяц</label><select id="rmMonth">${MONTHS.map((n, i) => `<option value="${i + 1}" ${r.month === i + 1 ? "selected" : ""}>${n}</option>`).join("")}</select></div>
     <label>Время</label><input id="rmTime" type="time" value="${r.time}">
-    <label>Пока не нажму «Сделано», повторять</label><select id="rmEvery">${[[15, "каждые 15 минут"], [30, "каждые 30 минут"], [60, "каждый час"], [120, "каждые 2 часа"], [180, "каждые 3 часа"]].map(([v, n]) => `<option value="${v}" ${r.every === v ? "selected" : ""}>${n}</option>`).join("")}</select>
+    <label>Пока не нажму «Сделано», повторять</label><select id="rmEvery">${[[5, "каждые 5 минут — как будильник"], [15, "каждые 15 минут"], [30, "каждые 30 минут"], [60, "каждый час"], [120, "каждые 2 часа"], [180, "каждые 3 часа"]].map(([v, n]) => `<option value="${v}" ${r.every === v ? "selected" : ""}>${n}</option>`).join("")}</select>
     <div class="small muted" style="margin-top:4px">Ночью (22:00–8:00) не повторяется.</div>
     ${S.role === "partner" || S.members.length > 1 ? `<label>Кому</label><div class="chips"><button id="rmMe" class="${r.for !== "all" ? "sug" : ""}" onclick="this.classList.add('sug');$('#rmAll').classList.remove('sug')">Только мне</button>
       <button id="rmAll" class="${r.for === "all" ? "sug" : ""}" onclick="this.classList.add('sug');$('#rmMe').classList.remove('sug')">Нам обоим</button></div>` : ""}

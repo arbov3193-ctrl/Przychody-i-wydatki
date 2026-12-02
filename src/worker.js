@@ -510,7 +510,7 @@ export class House extends DurableObject {
         time: /^\d{2}:\d{2}$/.test(body.time || "") ? body.time : "09:00",
         date: /^\d{4}-\d{2}-\d{2}$/.test(body.date || "") ? body.date : today(),
         weekday: Math.min(7, Math.max(1, Number(body.weekday) || 1)), day: Math.min(31, Math.max(1, Number(body.day) || 1)), month: Math.min(12, Math.max(1, Number(body.month) || 1)),
-        every: [15, 30, 60, 120, 180].includes(Number(body.every)) ? Number(body.every) : 60, for: body.for === "all" ? "all" : "me" };
+        every: [5, 15, 30, 60, 120, 180].includes(Number(body.every)) ? Number(body.every) : 60, for: body.for === "all" ? "all" : "me" };
       // when or how it repeats changed (or it is new): it starts again from the next time it is due
       if (!was || ["kind", "time", "date", "weekday", "day", "month"].some((k) => was[k] !== r[k])) startReminder(r, Date.now());
       await s.put("reminders", was ? list.map((x) => (x.id === r.id ? r : x)) : [...list, r].slice(-100));
@@ -525,7 +525,11 @@ export class House extends DurableObject {
       const now = Date.now();
       if (body.delete) list = list.filter((x) => x.id !== r.id);
       else if (body.done) doneReminder(r, now);
-      else if (body.snooze) r.nextAt = body.snooze === "morning" ? nextLocalTime(now, 9, 0) : now + Math.min(1440, Math.max(5, Number(body.snooze) || 60)) * 60000;
+      else if (body.snooze) {
+        // put off: it does not ring (nor show the alarm screen) until then
+        r.nextAt = body.snooze === "morning" ? nextLocalTime(now, 9, 0) : now + Math.min(1440, Math.max(5, Number(body.snooze) || 60)) * 60000;
+        r.snoozedUntil = r.nextAt;
+      }
       else return json({ error: "what" }, 400);
       await s.put("reminders", list);
       await scheduleReminders(s);
@@ -663,6 +667,7 @@ async function ringReminders(s) {
       try { const res = await webPush(sub, { title: "⏰ " + r.title, body, tag: r.id, id: r.id, url: "/?remind=" + r.id }, v); if (res.status === 404 || res.status === 410) gone.add(sub.endpoint); } catch (e) {}
     }
     r.pending = true;
+    delete r.snoozedUntil;
     r.lastRang = now;
     r.nextAt = repeatAt(now, r.every || 60);
   }

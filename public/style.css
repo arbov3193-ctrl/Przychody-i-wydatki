@@ -88,3 +88,17 @@ label.keep input{width:18px;height:18px;margin:0;padding:0;flex:none}
 /* reminders */
 .remdue{border:2px solid var(--yellow)}
 .btn.big{font-size:20px;padding:18px;margin-top:16px}
+/* the alarm screen */
+#alarm{position:fixed;inset:0;z-index:30;display:none;background:linear-gradient(180deg,#1b2a24,#0d1512);color:#fff;
+  padding:calc(env(safe-area-inset-top) + 40px) 22px calc(env(safe-area-inset-bottom) + 28px);overflow:auto}
+#alarm.on{display:block}
+.al-in{min-height:100%;display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
+.al-time{font-size:64px;font-weight:300;letter-spacing:-1px;opacity:.9}
+.al-bell{font-size:84px;animation:ring 1s ease-in-out infinite;margin-top:8px}
+@keyframes ring{0%,100%{transform:rotate(0)}10%{transform:rotate(-18deg)}20%{transform:rotate(16deg)}30%{transform:rotate(-12deg)}40%{transform:rotate(8deg)}50%{transform:rotate(0)}}
+.al-title{font-size:30px;font-weight:800;line-height:1.15;margin-top:6px}
+.al-note{font-size:18px;opacity:.85;white-space:pre-wrap}
+.al-when{font-size:14px;opacity:.6}
+.al-done{margin-top:auto;width:100%;border:0;border-radius:22px;padding:24px;font-size:26px;font-weight:800;background:#3fae74;color:#fff}
+.al-snooze{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.al-snooze button{border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;border-radius:16px;padding:16px 6px;font-size:17px;font-weight:700}
