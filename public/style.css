@@ -85,3 +85,6 @@ label.keep input{width:18px;height:18px;margin:0;padding:0;flex:none}
 /* «＋ Новая» category wherever one is picked */
 .chips button.newcat{border-style:dashed;background:transparent}
 .cats button.newcat{border-style:dashed;background:transparent;color:var(--muted)}
+/* reminders */
+.remdue{border:2px solid var(--yellow)}
+.btn.big{font-size:20px;padding:18px;margin-top:16px}

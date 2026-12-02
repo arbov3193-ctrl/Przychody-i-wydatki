@@ -353,6 +353,129 @@ window.unpayBill = async (id) => {
   try { await api(`/bills/${id}`, { undo: b.period }); closeSheet(); load(); } catch (e) { toast("Нет связи"); }
 };
 
+// ------------------------------------------------------------------ reminders
+
+const WDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"];
+const WDAYS_ACC = ["каждый понедельник", "каждый вторник", "каждую среду", "каждый четверг", "каждую пятницу", "каждую субботу", "каждое воскресенье"];
+function remWhen(r) {
+  const t = " в " + r.time;
+  if (r.kind === "once") return `${r.date.slice(8, 10)}.${r.date.slice(5, 7)}.${r.date.slice(0, 4)}${t}`;
+  if (r.kind === "daily") return "каждый день" + t;
+  if (r.kind === "weekly") return WDAYS_ACC[r.weekday - 1] + t;
+  if (r.kind === "monthly") return (r.day === 31 ? "в последний день месяца" : `каждое ${r.day}-е число`) + t;
+  return `каждый год ${r.day} ${["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"][r.month - 1]}` + t;
+}
+const dt = (ms) => new Date(ms).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+// due: it rang (or its time came) and is not marked yet
+const isDue = (r) => !r.finished && (r.pending || (r.occAt && r.occAt <= Date.now()));
+function dueReminders() {
+  return (S.reminders || []).filter(isDue).map((r) => `<div class="card remdue"><div class="row"><span style="font-size:26px">⏰</span><div class="sp"><b>${esc(r.title)}</b>
+    <div class="small muted">${r.note ? esc(r.note) + " · " : ""}с ${dt(r.occAt)}${r.nextAt > Date.now() ? ` · напомню снова ${dt(r.nextAt)}` : ""}</div></div></div>
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn sp" style="margin:0" onclick="remDone('${r.id}')">✅ Сделано</button><button class="btn ghost sp" style="margin:0" onclick="remSnooze('${r.id}')">⏰ Отложить</button></div></div>`).join("");
+}
+function remindersCard() {
+  const list = [...(S.reminders || [])].sort((a, b) => (a.finished - b.finished) || (a.nextAt || 9e15) - (b.nextAt || 9e15));
+  const push = pushState();
+  return `<div class="card">
+    ${list.map((r) => `<div class="item" onclick="openReminder('${r.id}')"><div class="e">${r.finished ? "✔️" : isDue(r) ? "🔴" : "⏰"}</div><div class="sp"><div>${esc(r.title)}</div>
+      <div class="small muted">${remWhen(r)}${r.for === "all" ? " · обоим" : ""}${r.finished ? " · выполнено" : isDue(r) ? " · ждёт «Сделано»" : r.nextAt ? ` · следующее ${dt(r.nextAt)}` : ""}</div></div></div>`).join("")
+      || `<div class="small muted">Например: «Оплатить аренду» каждое 1-е число в 9:00. Придёт уведомление; пока не нажмёте «Сделано», оно повторяется (ночью — нет). Удалить — только здесь.</div>`}
+    <button class="btn" onclick="editReminder('')">＋ Напоминание</button>
+    <div class="small" style="margin-top:10px">${push.text}</div>
+    ${push.btn ? `<button class="btn ghost" onclick="${push.btn[1]}">${push.btn[0]}</button>` : ""}
+  </div>`;
+}
+window.openReminder = (id) => {
+  const r = (S.reminders || []).find((x) => x.id === id);
+  if (!r) return toast("Напоминание не найдено");
+  openSheet(`<div class="row"><b class="sp">⏰ ${esc(r.title)}</b><button class="btn ghost" style="width:auto;margin:0;padding:8px 12px" onclick="closeSheet()">✕</button></div>
+    ${r.note ? `<div style="margin-top:8px;white-space:pre-wrap">${esc(r.note)}</div>` : ""}
+    <div class="small muted" style="margin-top:6px">${remWhen(r)}${r.for === "all" ? " · обоим" : " · только мне"}</div>
+    ${r.finished ? `<div class="card small">Выполнено${r.doneAt ? " " + dt(r.doneAt) : ""}.</div>` : isDue(r) ? `
+      <button class="btn big" onclick="remDone('${r.id}')">✅ Сделано</button>
+      <div class="small muted" style="margin-top:12px">Отложить:</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">${[[15, "15 мин"], [60, "1 час"], [180, "3 часа"], ["morning", "Завтра утром"]].map(([v, n]) => `<button class="btn ghost" style="flex:1 1 40%;margin:6px 0 0" onclick="remSnooze('${r.id}', ${JSON.stringify(v).replace(/"/g, "'")})">${n}</button>`).join("")}</div>`
+      : `<div class="card small">Следующее: <b>${dt(r.nextAt)}</b>${r.lastDone ? ` · прошлое отмечено ${r.lastDone.slice(8, 10)}.${r.lastDone.slice(5, 7)}` : ""}</div>`}
+    <button class="btn ghost" style="margin-top:18px" onclick="editReminder('${r.id}')">Изменить</button>
+    <button class="btn red" onclick="delReminder('${r.id}')">Удалить напоминание</button>`);
+};
+async function remCall(id, body, msg) {
+  try { const r = await api("/reminder/" + id, body); S.reminders = r.reminders; if (SF && SF !== S) SF.reminders = r.reminders; closeSheet(); render(); toast(msg); }
+  catch (e) { toast("Нет связи — попробуйте ещё раз"); }
+}
+window.remDone = (id) => remCall(id, { done: true }, "✅ Отмечено");
+window.remSnooze = (id, v) => {
+  if (v === undefined) return openReminder(id);
+  remCall(id, { snooze: v }, v === "morning" ? "⏰ Напомню завтра в 9:00" : `⏰ Напомню через ${v >= 60 ? v / 60 + " ч" : v + " мин"}`);
+};
+window.delReminder = (id) => { if (confirm("Удалить напоминание совсем?")) remCall(id, { delete: true }, "Напоминание удалено"); };
+window.editReminder = (id) => {
+  const r = (S.reminders || []).find((x) => x.id === id) || { title: "", note: "", kind: "monthly", time: "09:00", date: todayIso(), weekday: ((new Date().getDay() + 6) % 7) + 1, day: 1, month: new Date().getMonth() + 1, every: 60, for: "me" };
+  const kinds = [["once", "Один раз"], ["daily", "Каждый день"], ["weekly", "Каждую неделю"], ["monthly", "Каждый месяц"], ["yearly", "Каждый год"]];
+  openSheet(`<div class="row"><b class="sp">${id ? "Напоминание" : "Новое напоминание"}</b><button class="btn ghost" style="width:auto;margin:0;padding:8px 12px" onclick="closeSheet()">✕</button></div>
+    <label>Что</label><input id="rmTitle" value="${esc(r.title)}" placeholder="Оплатить аренду, передать показания…">
+    <label>Заметка (необязательно)</label><input id="rmNote" value="${esc(r.note)}">
+    <label>Когда</label><div class="chips" id="rmKinds">${kinds.map(([k, n]) => `<button data-k="${k}" class="${r.kind === k ? "sug" : ""}" onclick="remKind('${k}')">${n}</button>`).join("")}</div>
+    <div id="rmOnce" class="rmk"><label>Дата</label><input id="rmDate" type="date" value="${r.date}"></div>
+    <div id="rmWeekly" class="rmk"><label>День недели</label><select id="rmWd">${WDAYS.map((n, i) => `<option value="${i + 1}" ${r.weekday === i + 1 ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+    <div id="rmMonthly" class="rmk"><label>Число месяца</label><select id="rmDay">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${r.day === i + 1 ? "selected" : ""}>${i + 1 === 31 ? "последний день" : i + 1}</option>`).join("")}</select></div>
+    <div id="rmYearly" class="rmk"><label>Месяц</label><select id="rmMonth">${MONTHS.map((n, i) => `<option value="${i + 1}" ${r.month === i + 1 ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+    <label>Время</label><input id="rmTime" type="time" value="${r.time}">
+    <label>Пока не нажму «Сделано», повторять</label><select id="rmEvery">${[[15, "каждые 15 минут"], [30, "каждые 30 минут"], [60, "каждый час"], [120, "каждые 2 часа"], [180, "каждые 3 часа"]].map(([v, n]) => `<option value="${v}" ${r.every === v ? "selected" : ""}>${n}</option>`).join("")}</select>
+    <div class="small muted" style="margin-top:4px">Ночью (22:00–8:00) не повторяется.</div>
+    ${S.role === "partner" || S.members.length > 1 ? `<label>Кому</label><div class="chips"><button id="rmMe" class="${r.for !== "all" ? "sug" : ""}" onclick="this.classList.add('sug');$('#rmAll').classList.remove('sug')">Только мне</button>
+      <button id="rmAll" class="${r.for === "all" ? "sug" : ""}" onclick="this.classList.add('sug');$('#rmMe').classList.remove('sug')">Нам обоим</button></div>` : ""}
+    <button class="btn" onclick="saveReminder('${id}')">Сохранить</button>
+    ${pushState().on ? "" : `<div class="small neg" style="margin-top:8px">Уведомления на этом телефоне выключены — включите в «Ещё» → «⏰ Напоминания».</div>`}`);
+  remKind(r.kind);
+};
+window.remKind = (k) => {
+  document.querySelectorAll("#rmKinds button").forEach((b) => b.classList.toggle("sug", b.dataset.k === k));
+  const show = { once: ["rmOnce"], daily: [], weekly: ["rmWeekly"], monthly: ["rmMonthly"], yearly: ["rmMonthly", "rmYearly"] }[k];
+  document.querySelectorAll(".rmk").forEach((e) => { e.style.display = show.includes(e.id) ? "" : "none"; });
+};
+window.saveReminder = async (id) => {
+  const kind = $("#rmKinds button.sug").dataset.k;
+  const body = { id: id || undefined, title: $("#rmTitle").value.trim(), note: $("#rmNote").value.trim(), kind, time: $("#rmTime").value || "09:00", date: $("#rmDate").value,
+    weekday: $("#rmWd").value, day: $("#rmDay").value, month: $("#rmMonth").value, every: $("#rmEvery").value, for: $("#rmAll") && $("#rmAll").classList.contains("sug") ? "all" : "me" };
+  if (!body.title) return toast("Напишите, о чём напомнить");
+  try {
+    const r = await api("/reminder", body);
+    S.reminders = r.reminders; if (SF && SF !== S) SF.reminders = r.reminders;
+    const x = r.reminders.find((q) => q.title === body.title && (!id || q.id === id));
+    closeSheet(); render(); toast(x && x.finished ? "Это время уже прошло — выберите другое" : x ? `⏰ Первое: ${dt(x.nextAt)}` : "Сохранено");
+  } catch (e) { toast("Нет связи — попробуйте ещё раз"); }
+};
+
+// notifications on this phone: the app must be on the home screen (iPhone, iOS 16.4+) and allowed to notify
+function pushState() {
+  const standalone = window.navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
+    return { on: false, text: standalone ? "⚠️ Этот iPhone не умеет уведомления от приложений с экрана Домой — нужна iOS 16.4 или новее." : "⚠️ Уведомления работают, когда «Бюджет» открыт с иконки на экране Домой (Safari → «Поделиться» → «На экран Домой»)." };
+  if (Notification.permission === "denied") return { on: false, text: "🔕 Уведомления запрещены. Разрешите: Настройки iPhone → Уведомления → Бюджет." };
+  if (Notification.permission === "granted" && LS.get("pushOn", false)) return { on: true, text: "🔔 Уведомления на этом телефоне включены.", btn: ["Проверить уведомление", "pushTest()"] };
+  return { on: false, text: "🔕 На этом телефоне уведомления ещё не включены.", btn: ["🔔 Включить уведомления", "pushOn()"] };
+}
+window.pushOn = async () => {
+  try {
+    if ((await Notification.requestPermission()) !== "granted") { render(); return toast("Без разрешения уведомления не придут"); }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(SF.vapid.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((SF.vapid.length + 3) % 4)), (c) => c.charCodeAt(0)) });
+    await api("/push/subscribe", { sub: sub.toJSON(), who: me, origin: location.origin });
+    LS.set("pushOn", true); render(); toast("🔔 Уведомления включены");
+  } catch (e) { toast("Не получилось включить: " + (e.message || e)); }
+};
+window.pushTest = async () => {
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (!sub) { LS.set("pushOn", false); render(); return toast("Подписка пропала — включите заново"); }
+    await api("/push/subscribe", { sub: sub.toJSON(), who: me, origin: location.origin });
+    const r = await api("/push/test", { endpoint: sub.endpoint });
+    toast(r.ok ? "Отправлено — через пару секунд придёт" : "Сервис уведомлений ответил " + r.status);
+  } catch (e) { toast("Нет связи — попробуйте ещё раз"); }
+};
+
 function renderMonth() {
   const { by, spent, planned } = sums();
   const budget = S.plan.income || planned;
@@ -369,7 +492,7 @@ function renderMonth() {
       <div class="small ${lim - sp >= 0 ? "muted" : "neg"}" style="margin-top:3px">${lim - sp >= 0 ? "осталось " + fmt0(lim - sp) : "перерасход " + fmt0(sp - lim)}${lim ? "" : " · бюджет 0 — задайте в «Суммах»"}</div></div></div>`;
   }).join("");
   const other = Object.keys(by).filter((k) => !S.categories.some((c) => c.id === k));
-  app.innerHTML = monthHeader() + balanceCard() + billsCard() + needCard() + `
+  app.innerHTML = monthHeader() + dueReminders() + balanceCard() + billsCard() + needCard() + `
     ${(S.warranties || []).filter((r) => r.ret && r.ret >= todayIso() && r.ret <= shiftDay(todayIso(), 3)).map((r) => `<div class="card row" onclick="setTab('receipts');openReceipt('${r.id}')"><span style="font-size:24px">↩️</span>
       <div class="sp"><b>Вернуть «${esc(r.wtyName || r.note || "покупку")}»</b><div class="small muted">можно до ${r.ret.slice(8, 10)}.${r.ret.slice(5, 7)} · ${retLeft(r.ret)}</div></div><span>›</span></div>`).join("")}
     ${(S.warranties || []).filter((r) => r.wty && r.wty >= todayIso() && r.wty <= shiftDay(todayIso(), 30)).map((r) => `<div class="card row" onclick="setTab('receipts');openReceipt('${r.id}')"><span style="font-size:24px">🛡</span>
@@ -690,6 +813,7 @@ function renderSettings() {
         <div class="small muted">${r.day}-го числа · ${esc(catOf(r.cat).name)}</div></div><div class="a">${fmt(r.amount)}</div></div>`).join("")}
       <button class="btn ghost" onclick="openRec(-1)">＋ Повторяющаяся трата</button>
     </div>
+    <h2 id="reminders">⏰ Напоминания</h2>${remindersCard()}
     <h2>🎙 Трата голосом (Siri)</h2><div class="card small">
       Скажете «Привет, Siri, трата» → «45 злотых продукты Бедронка» — и трата записана, Siri ответит, что записала и сколько осталось.
       <ol>
@@ -1323,6 +1447,13 @@ if ("serviceWorker" in navigator) {
 try { if (sessionStorage.getItem("updated")) { sessionStorage.removeItem("updated"); setTimeout(() => toast("Обновлено ✓"), 400); } } catch (e) {}
 const joinParam = new URLSearchParams(location.search).get("join");
 if (joinParam && !house) { renderStart(); $("#code").value = joinParam; }
-else if (house) { load().then(flushQueue); setInterval(() => { if (document.visibilityState === "visible") load(); }, 60000); }
+else if (house) {
+  const remindParam = new URLSearchParams(location.search).get("remind");
+  if (remindParam) history.replaceState(null, "", "/");
+  load().then(() => { if (remindParam) openReminder(remindParam); }).then(flushQueue);
+  setInterval(() => { if (document.visibilityState === "visible") load(); }, 60000);
+}
 else render();
+// a notification tapped while the app is open: the service worker passes the reminder on
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.remind && house) load().then(() => openReminder(e.data.remind)); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && house) load(); });

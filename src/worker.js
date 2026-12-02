@@ -23,6 +23,10 @@
 //   POST /api/h/<id>/bills           (X-Key) {bills: [{id?, name, amount, day, every: "month"|"year", month?, cat}]}   the payment calendar
 //   POST /api/h/<id>/bills/<bId>     (X-Key) {pay: {amount, date}} → an expense, the bill marked paid | {undo: period}
 //   POST /api/in/<id>/<key>          {text: "45 злотых продукты бедронка", who}   a spoken expense (Siri) → {text} to say back
+//   POST /api/h/<id>/push/subscribe  (X-Key) {sub: {endpoint, keys: {p256dh, auth}}, who, origin}   this phone gets notifications
+//   POST /api/h/<id>/push/test       (X-Key) {endpoint}   a notification right now, to see that it works
+//   POST /api/h/<id>/reminder        (X-Key) {id?, title, note, kind: once|daily|weekly|monthly|yearly, time, date?, weekday?, day?, month?, every, for: me|all}
+//   POST /api/h/<id>/reminder/<rId>  (X-Key) {done: true} | {snooze: minutes | "morning"} | {delete: true}   (deleting — only from the app)
 //   POST /api/h/<id>/note            (X-Key) {key: categoryId, text}   a note next to a category («» removes it)
 //   POST /api/h/<id>/recurring       (X-Key) {recurring: [{id?, amount, cat, note, day, from?}]}  monthly expenses (rent, phone…)
 //   POST /api/in/<id>/<key>          {amount, merchant, who}   from the iPhone Shortcut (key in the path)
@@ -60,6 +64,8 @@ export default {
 const house = (env, id) => env.HOUSE.get(env.HOUSE.idFromName(id));
 
 export class House extends DurableObject {
+  // the Durable Object's alarm: set to the next reminder due (scheduleReminders), it sends the notifications
+  async alarm() { await ringReminders(this.ctx.storage); }
   async fetch(request) {
     const url = new URL(request.url);
     const s = this.ctx.storage;
@@ -90,6 +96,8 @@ export class House extends DurableObject {
     // «нам должны» written from the full phone is kept from the partner (and so is the income when it comes back)
     const seenD = (d) => !P || !(d.dir === "them" && !d.pub);
     const seenI = (t) => !P || !t.priv;
+    // a reminder «for me» is seen (and rung) only on the phone of the one who made it; «for both» — on both
+    const seenR = (r) => r.for === "all" || r.byRole === role;
     const strip = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !P || !hidden.has(k)));
 
     if (url.pathname === "/state") {
@@ -125,6 +133,8 @@ export class House extends DurableObject {
         receipts: ((await s.get("receipts")) || []).filter((r) => r.date.slice(0, 7) === month && seen(r)),
         warranties: ((await s.get("receipts")) || []).filter((r) => (r.wty || r.ret) && seen(r)),   // of every month
         bills: (await s.get("bills")) || [],
+        reminders: ((await s.get("reminders")) || []).filter(seenR),
+        vapid: (await vapidOf(s)).pub,
         month,
       });
     }
@@ -475,6 +485,52 @@ export class House extends DurableObject {
       await s.put("bills", bills);
       return json({ ok: true, bills });
     }
+    if (url.pathname === "/push/subscribe") {
+      const sub = body.sub || {};
+      if (!/^https?:\/\//.test(sub.endpoint || "") || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return json({ error: "sub" }, 400);
+      const subs = ((await s.get("subs")) || []).filter((x) => x.endpoint !== sub.endpoint);
+      subs.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, role, who: await who(body.who), time: Date.now() });
+      await s.put("subs", subs.slice(-20));
+      if (/^https:\/\//.test(body.origin || "")) await s.put("origin", String(body.origin).slice(0, 200));
+      return json({ ok: true });
+    }
+    if (url.pathname === "/push/test") {
+      const sub = ((await s.get("subs")) || []).find((x) => x.endpoint === body.endpoint);
+      if (!sub) return json({ error: "no sub" }, 404);
+      const r = await webPush(sub, { title: "✅ Уведомления работают", body: "Так будут приходить напоминания из «Бюджета».", tag: "test", url: "/" }, await vapidOf(s));
+      return json({ ok: r.ok, status: r.status });
+    }
+    if (url.pathname === "/reminder" && request.method === "POST") {
+      const list = (await s.get("reminders")) || [];
+      const was = body.id ? list.find((x) => x.id === body.id && seenR(x)) : null;
+      if (body.id && !was) return json({ error: "no reminder" }, 404);
+      const r = { ...(was || { id: rand(8), byRole: role, created: Date.now() }),
+        title: String(body.title || "").trim().slice(0, 80) || "Напоминание", note: String(body.note || "").slice(0, 300),
+        kind: ["once", "daily", "weekly", "monthly", "yearly"].includes(body.kind) ? body.kind : "monthly",
+        time: /^\d{2}:\d{2}$/.test(body.time || "") ? body.time : "09:00",
+        date: /^\d{4}-\d{2}-\d{2}$/.test(body.date || "") ? body.date : today(),
+        weekday: Math.min(7, Math.max(1, Number(body.weekday) || 1)), day: Math.min(31, Math.max(1, Number(body.day) || 1)), month: Math.min(12, Math.max(1, Number(body.month) || 1)),
+        every: [15, 30, 60, 120, 180].includes(Number(body.every)) ? Number(body.every) : 60, for: body.for === "all" ? "all" : "me" };
+      // when or how it repeats changed (or it is new): it starts again from the next time it is due
+      if (!was || ["kind", "time", "date", "weekday", "day", "month"].some((k) => was[k] !== r[k])) startReminder(r, Date.now());
+      await s.put("reminders", was ? list.map((x) => (x.id === r.id ? r : x)) : [...list, r].slice(-100));
+      await scheduleReminders(s);
+      return json({ ok: true, reminders: ((await s.get("reminders")) || []).filter(seenR) });
+    }
+    const remM = url.pathname.match(/^\/reminder\/([a-z0-9]{8})$/);
+    if (remM) {
+      let list = (await s.get("reminders")) || [];
+      const r = list.find((x) => x.id === remM[1] && seenR(x));
+      if (!r) return json({ error: "no reminder" }, 404);
+      const now = Date.now();
+      if (body.delete) list = list.filter((x) => x.id !== r.id);
+      else if (body.done) doneReminder(r, now);
+      else if (body.snooze) r.nextAt = body.snooze === "morning" ? nextLocalTime(now, 9, 0) : now + Math.min(1440, Math.max(5, Number(body.snooze) || 60)) * 60000;
+      else return json({ error: "what" }, 400);
+      await s.put("reminders", list);
+      await scheduleReminders(s);
+      return json({ ok: true, reminders: list.filter(seenR) });
+    }
     if (url.pathname === "/note") {
       // a note next to a category in «Бюджет» («купить зимнюю резину», «Ивану до 15-го»)
       const k = String(body.key || "").slice(0, 12);
@@ -542,6 +598,117 @@ async function fullName(s, v) {
   for (const [k, list] of await s.list({ prefix: "inc:" })) await fix(k, list);
   await fix("inbox", (await s.get("inbox")) || []);
   return w;
+}
+
+// ------------------------------------------------------------------ reminders and notifications (Web Push)
+// A reminder is due at its time (Warsaw time) once / every day / week / month (day 31 = the last day) / year. When due, the phones
+// get a notification, and again every «every» minutes (not at night, 22:00–8:00) until «Сделано» or «Отложить» in the app.
+const TZ = "Europe/Warsaw";
+const tzFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", weekday: "short" });
+function local(t) {
+  const p = Object.fromEntries(tzFmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+  return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute, s: +p.second, wd: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(p.weekday) + 1 };
+}
+function localToUtc(y, mo, d, h, mi) {
+  const g = Date.UTC(y, mo - 1, d, h, mi);
+  const off = (t) => { const l = local(t); return Date.UTC(l.y, l.mo - 1, l.d, l.h, l.mi, l.s) - Math.floor(t / 1000) * 1000; };
+  return g - off(g - off(g));
+}
+const nextLocalTime = (now, h, mi) => { const l = local(now); let t = localToUtc(l.y, l.mo, l.d, h, mi); if (t <= now) { const n = new Date(Date.UTC(l.y, l.mo - 1, l.d + 1)); t = localToUtc(n.getUTCFullYear(), n.getUTCMonth() + 1, n.getUTCDate(), h, mi); } return t; };
+// the first time it is due after «after» → {key: "YYYY-MM-DD", at: ms}
+function nextOcc(r, after) {
+  const [h, mi] = r.time.split(":").map(Number), l = local(after);
+  for (let i = 0; i < 800; i++) {
+    const day = new Date(Date.UTC(l.y, l.mo - 1, l.d + i));
+    const y = day.getUTCFullYear(), mo = day.getUTCMonth() + 1, d = day.getUTCDate(), dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    const key = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const wd = ((day.getUTCDay() + 6) % 7) + 1;
+    const ok = r.kind === "once" ? key === r.date : r.kind === "daily" ? true : r.kind === "weekly" ? wd === r.weekday
+      : r.kind === "monthly" ? d === Math.min(r.day, dim) : mo === r.month && d === Math.min(r.day, dim);
+    if (!ok) continue;
+    const at = localToUtc(y, mo, d, h, mi);
+    if (at > after) return { key, at };
+    if (r.kind === "once") return null;
+  }
+  return null;
+}
+function startReminder(r, now) {
+  const o = nextOcc(r, now);
+  Object.assign(r, { pending: false, finished: !o, occ: o ? o.key : "", occAt: o ? o.at : 0, nextAt: o ? o.at : 0 });
+}
+function doneReminder(r, now) {
+  r.lastDone = r.occ; r.doneAt = now;
+  const o = r.kind === "once" ? null : nextOcc(r, Math.max(now, r.occAt || 0));
+  Object.assign(r, { pending: false, finished: !o, occ: o ? o.key : r.occ, occAt: o ? o.at : r.occAt, nextAt: o ? o.at : 0 });
+}
+// the next repeat while it is not confirmed — at night it waits till 8:00
+function repeatAt(now, every) {
+  const t = now + every * 60000, l = local(t);
+  return l.h >= 22 || l.h < 8 ? nextLocalTime(t, 8, 0) : t;
+}
+async function scheduleReminders(s) {
+  const next = ((await s.get("reminders")) || []).filter((r) => !r.finished && r.nextAt).map((r) => r.nextAt);
+  if (next.length) await s.setAlarm(Math.max(Date.now() + 1000, Math.min(...next)));
+  else await s.deleteAlarm();
+}
+async function ringReminders(s) {
+  const now = Date.now(), list = (await s.get("reminders")) || [];
+  let subs = (await s.get("subs")) || [];
+  const v = await vapidOf(s), gone = new Set();
+  for (const r of list) {
+    if (r.finished || !r.nextAt || r.nextAt > now + 5000) continue;
+    const late = r.pending && r.occAt < now - 3600000;
+    const body = (r.note ? r.note + "\n" : "") + (late ? `Не отмечено с ${r.occ.slice(8, 10)}.${r.occ.slice(5, 7)}. ` : "") + "Нажмите — «Сделано» или «Отложить».";
+    for (const sub of subs.filter((x) => r.for === "all" || x.role === r.byRole)) {
+      try { const res = await webPush(sub, { title: "⏰ " + r.title, body, tag: r.id, id: r.id, url: "/?remind=" + r.id }, v); if (res.status === 404 || res.status === 410) gone.add(sub.endpoint); } catch (e) {}
+    }
+    r.pending = true;
+    r.lastRang = now;
+    r.nextAt = repeatAt(now, r.every || 60);
+  }
+  if (gone.size) await s.put("subs", subs.filter((x) => !gone.has(x.endpoint)));
+  await s.put("reminders", list);
+  await scheduleReminders(s);
+}
+
+// Web Push: the household's own VAPID key, a signed token for the push service, the message encrypted for the phone (RFC 8291)
+const b64u = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (v) => { const t = atob(String(v).replace(/-/g, "+").replace(/_/g, "/") + "===".slice((String(v).length + 3) % 4)); return Uint8Array.from(t, (c) => c.charCodeAt(0)); };
+const cat = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+async function vapidOf(s) {
+  let v = await s.get("vapid");
+  if (!v) {
+    const k = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    v = { pub: b64u(new Uint8Array(await crypto.subtle.exportKey("raw", k.publicKey))), jwk: await crypto.subtle.exportKey("jwk", k.privateKey) };
+    await s.put("vapid", v);
+  }
+  return { ...v, sub: (await s.get("origin")) || "mailto:budget@example.com" };
+}
+async function webPush(sub, data, v) {
+  const enc = new TextEncoder();
+  const uaPub = unb64u(sub.keys.p256dh), auth = unb64u(sub.keys.auth);
+  const eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey("raw", eph.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", uaPub, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const ecdh = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, eph.privateKey, 256));
+  const hkdf = async (salt, ikm, info, len) => new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info },
+    await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]), len * 8));
+  const ikm = await hkdf(auth, ecdh, cat(enc.encode("WebPush: info\0"), uaPub, asPub), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, enc.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(salt, ikm, enc.encode("Content-Encoding: nonce\0"), 12);
+  const key = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, cat(enc.encode(JSON.stringify(data)), new Uint8Array([2]))));
+  const head = new Uint8Array(21);
+  head.set(salt); new DataView(head.buffer).setUint32(16, 4096); head[20] = 65;
+  // the token: who sends (sub), to which push service (aud), for 12 hours
+  const j = (o) => b64u(enc.encode(JSON.stringify(o)));
+  const unsigned = j({ typ: "JWT", alg: "ES256" }) + "." + j({ aud: new URL(sub.endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: v.sub });
+  const priv = await crypto.subtle.importKey("jwk", v.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, priv, enc.encode(unsigned)));
+  return fetch(sub.endpoint, { method: "POST", body: cat(head, asPub, ct), headers: {
+    "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high",
+    Authorization: `vapid t=${unsigned}.${b64u(sig)}, k=${v.pub}` } });
 }
 
 // Text without Polish / Russian marks and case, for searching («Łódź» = «lodz»)

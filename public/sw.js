@@ -9,3 +9,18 @@ self.addEventListener("fetch", (e) => {
   // fresh when online, the saved copy when not
   e.respondWith(fetch(e.request).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request).then((r) => r || caches.match("/index.html"))));
 });
+
+// notifications: a reminder comes encrypted from the budget server; tapping it opens the app on that reminder
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) {}
+  e.waitUntil(self.registration.showNotification(d.title || "Бюджет", { body: d.body || "", tag: d.tag || "budget", renotify: true, icon: "/icon-192.png", badge: "/icon-192.png", data: { url: d.url || "/", id: d.id || "" } }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const d = e.notification.data || {};
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
+    for (const c of cs) { if (d.id) c.postMessage({ remind: d.id }); return c.focus(); }
+    return self.clients.openWindow(d.url || "/");
+  }));
+});
