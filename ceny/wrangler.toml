@@ -1,0 +1,11 @@
+# «Где дешевле» — a separate web app for the iPhone home screen: prices on every site + delivery.
+# Deployed by .github/workflows/deploy.yml (job «ceny») → https://ceny.<subdomain>.workers.dev
+name = "ceny"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"

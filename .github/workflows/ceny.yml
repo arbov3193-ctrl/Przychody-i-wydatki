@@ -1,0 +1,37 @@
+name: Ceny
+
+# Deploys «Где дешевле» (folder ceny/) — a separate web app, not part of the budget: https://ceny.<subdomain>.workers.dev
+# Secrets (Settings → Secrets and variables → Actions): CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID (the same as for the budget),
+# ANTHROPIC_API_KEY — the smart search (without it the app only gives search links), CENY_CODE — optional access code.
+on:
+  push:
+    branches: [main]
+    paths: ["ceny/**", ".github/workflows/ceny.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ceny
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CENY_CODE: ${{ secrets.CENY_CODE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Deploy
+        run: |
+          npm ci
+          # every deploy gives the service worker a new version, so the phones pick the update up
+          sed -i "s/const CACHE = \"[^\"]*\"/const CACHE = \"ceny-${GITHUB_SHA::8}\"/" public/sw.js
+          npx --yes wrangler@3 deploy
+          if [ -n "$ANTHROPIC_API_KEY" ]; then printf '%s' "$ANTHROPIC_API_KEY" | npx --yes wrangler@3 secret put ANTHROPIC_API_KEY; fi
+          if [ -n "$CENY_CODE" ]; then printf '%s' "$CENY_CODE" | npx --yes wrangler@3 secret put APP_CODE; fi
+          sub=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty')
+          echo "Где дешевле: https://ceny.$sub.workers.dev" >> "$GITHUB_STEP_SUMMARY"

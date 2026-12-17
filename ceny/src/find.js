@@ -1,0 +1,128 @@
+// «Где дешевле»: a product name and/or a photo → Claude searches the web (shops delivering to Poland first) and reports the
+// offers through the report_offers tool: price, delivery cost and time, the total — cheapest total first. Needs the Worker
+// secret ANTHROPIC_API_KEY; without it the app only shows ready-made search links (Ceneo, Allegro, Google Shopping…).
+import Anthropic from "@anthropic-ai/sdk";
+
+const MODEL = "claude-opus-5-5";
+
+const SYSTEM = `Ты помощник по покупкам для семьи в Польше (валюта — злотые, PLN). Пользователь даёт название товара и/или фото.
+1. Если есть фото — точно определи товар: бренд, модель, объём/размер. Если это продукт из магазина — его название и упаковку.
+2. Ищи в интернете, где этот товар (или точно такой же) продаётся дешевле всего с доставкой в Польшу или в польских магазинах:
+   Ceneo, Allegro, Amazon.pl, Media Expert, x-kom, RTV Euro AGD, Biedronka, Lidl, Rossmann, Hebe, Pepco, Action, IKEA, Leroy Merlin,
+   Decathlon, Zalando, AliExpress, Temu, OLX (б/у) и другие — что подходит товару. Сравнивай цены на агрегаторе Ceneo.
+3. Бери только предложения, которые видел в результатах поиска, с реальной ссылкой и ценой. Не выдумывай ссылки и цены.
+   Ссылку давай на страницу товара или поиска в магазине, которую видел. Цены переводи в PLN, если они в другой валюте (примерно).
+4. Для каждого предложения выясни доставку в Польшу: сколько стоит (самая дешёвая доставка: пачкомат InPost, курьер, почта;
+   0 — если бесплатно; −1 — если так и не удалось узнать) и сколько дней ждать («завтра», «1–2 дня», «7–20 дней из Китая»).
+   Если доставку не видно в поиске — открой страницу товара (web_fetch) и посмотри там. Самовывоз из магазина — тоже вариант: доставка 0.
+5. Собери предложения со ВСЕХ сайтов, где товар есть в наличии, которые удалось найти (по одному лучшему на магазин, до 25):
+   крупные и мелкие магазины, маркетплейсы, агрегаторы цен (Ceneo показывает список магазинов — используй его).
+   У каждого — цена и доставка. Лучшее — где дешевле всего вместе с доставкой. Отметь б/у.
+6. В конце обязательно вызови инструмент report_offers с результатом. Все тексты — по-русски, коротко.`;
+
+const REPORT = {
+  name: "report_offers",
+  description: "Сообщить найденные предложения пользователю. Вызвать один раз в конце, когда поиск закончен.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["product", "query", "offers", "tips"],
+    properties: {
+      product: { type: "string", description: "Что за товар (бренд, модель, объём), как определено по названию или фото" },
+      query: { type: "string", description: "Короткий поисковый запрос для магазинов, по-польски или как товар называется в магазинах" },
+      offers: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["shop", "title", "price", "url", "delivery_cost", "delivery_time", "note", "used"],
+          properties: {
+            shop: { type: "string", description: "Магазин или сайт" },
+            title: { type: "string", description: "Название товара на сайте" },
+            price: { type: "number", description: "Цена в PLN" },
+            url: { type: "string", description: "Ссылка, которая была в результатах поиска" },
+            delivery_cost: { type: "number", description: "Самая дешёвая доставка в Польшу, PLN: 0 — бесплатно или самовывоз, -1 — неизвестно" },
+            delivery_time: { type: "string", description: "Срок доставки: «завтра», «1–2 дня», «10–20 дней»; способ, если важно (InPost, самовывоз); пусто — неизвестно" },
+            note: { type: "string", description: "Короткая пометка: акция, другой объём, с карты лояльности, или пусто" },
+            used: { type: "boolean", description: "б/у или с рук" },
+          },
+        },
+      },
+      tips: { type: "array", items: { type: "string" }, description: "1–3 коротких совета, как сэкономить на этой покупке" },
+    },
+  },
+};
+
+// q — the text, img — a base64 JPEG (no data: prefix) or null
+export async function findOffers(env, { q, img }) {
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const content = [];
+  if (img) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } });
+  content.push({ type: "text", text: q ? `Найди, где дешевле: ${q}` : "Что на фото? Найди, где это купить дешевле." });
+  const messages = [{ role: "user", content }];
+  const seenHosts = new Set();
+  let asked = false;
+
+  for (let i = 0; i < 8; i++) {
+    const r = await client.beta.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      system: SYSTEM,
+      output_config: { effort: "medium" },
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      tools: [
+        { type: "web_search_20260318", name: "web_search", max_uses: 10, user_location: { type: "approximate", country: "PL", timezone: "Europe/Warsaw" } },
+        { type: "web_fetch_20260318", name: "web_fetch", max_uses: 8 },
+        REPORT,
+      ],
+      messages,
+    });
+    for (const b of r.content) {
+      if (b.type === "web_search_tool_result" && Array.isArray(b.content)) {
+        for (const x of b.content) { const h = hostOf(x.url); if (h) seenHosts.add(h); }
+      }
+      if (b.type === "web_fetch_tool_result" && b.content && b.content.url) { const h = hostOf(b.content.url); if (h) seenHosts.add(h); }
+    }
+    if (r.stop_reason === "refusal") throw new Error("Поиск отклонён — попробуйте другое описание");
+    const call = r.content.find((b) => b.type === "tool_use" && b.name === "report_offers");
+    if (call) return clean(call.input, seenHosts);
+    messages.push({ role: "assistant", content: r.content });
+    if (r.stop_reason === "pause_turn") continue;               // the server's search loop paused: send it back to go on
+    if (r.stop_reason === "end_turn" && !asked) {               // answered in words: ask for the tool once
+      asked = true;
+      messages.push({ role: "user", content: "Теперь вызови report_offers с тем, что нашёл." });
+      continue;
+    }
+    break;
+  }
+  throw new Error("Не получилось собрать цены — попробуйте ещё раз");
+}
+
+const r2 = (n) => Math.round(n * 100) / 100;
+function hostOf(u) {
+  try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.hostname.replace(/^www\./, "") : ""; } catch (e) { return ""; }
+}
+
+// The model's report, checked: strings cut, prices real numbers, links only http(s). A link to a site that never came up
+// in the search results becomes a Google search for that title on that site, so a made-up page cannot be opened.
+export function clean(o, seenHosts) {
+  const str = (v, n) => String(v ?? "").trim().slice(0, n);
+  const offers = (Array.isArray(o.offers) ? o.offers : []).map((x) => {
+    const price = Number(x.price);
+    let url = str(x.url, 600);
+    const h = hostOf(url);
+    if (!h) return null;
+    const known = !seenHosts.size || [...seenHosts].some((s) => h === s || h.endsWith("." + s) || s.endsWith("." + h));
+    if (!known) url = "https://www.google.com/search?q=" + encodeURIComponent(`site:${h} ${str(x.title, 120)}`);
+    const p = Number.isFinite(price) && price > 0 ? r2(price) : 0;
+    const dc = Number(x.delivery_cost);
+    const ship = Number.isFinite(dc) && dc >= 0 && dc < 10000 ? r2(dc) : null;    // null — unknown
+    return { shop: str(x.shop, 60) || h, title: str(x.title, 160), price: p, ship, total: ship === null ? p : r2(p + ship),
+      days: str(x.delivery_time, 80), url, note: str(x.note, 160), used: !!x.used, checked: known };
+  }).filter(Boolean).filter((x) => x.price)
+    // the cheapest with delivery first; an offer whose delivery is unknown goes after the known ones of the same total
+    .sort((a, b) => a.total - b.total || (a.ship === null) - (b.ship === null)).slice(0, 30);
+  return { product: str(o.product, 200), query: str(o.query, 120), offers, tips: (Array.isArray(o.tips) ? o.tips : []).map((t) => str(t, 240)).filter(Boolean).slice(0, 3) };
+}
