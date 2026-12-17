@@ -3,8 +3,13 @@
 // secret ANTHROPIC_API_KEY; without it the app only shows ready-made search links (Ceneo, Allegro, Google Shopping…).
 import Anthropic from "@anthropic-ai/sdk";
 
-// «fast» — Claude Haiku 5.5: many times cheaper, a bit worse at photos and finds fewer shops; «best» — Claude Opus 5.5
-const MODELS = { fast: "claude-haiku-5-5", best: "claude-opus-5-5" };
+// quick — Claude Haiku 5.5, a few searches, no shop pages opened: ≈20–40 s, fewer shops, delivery sometimes unknown;
+// fast — Claude Haiku 5.5, every shop with the delivery checked: 1–3 min; best — Claude Opus 5.5, the same, more exact
+const MODES = {
+  quick: { model: "claude-haiku-5-5", effort: "low", searches: 4, fetches: 0 },
+  fast: { model: "claude-haiku-5-5", effort: "medium", searches: 10, fetches: 8 },
+  best: { model: "claude-opus-5-5", effort: "medium", searches: 10, fetches: 8 },
+};
 
 const SYSTEM = `Ты помощник по покупкам для семьи в Польше (валюта — злотые, PLN). Пользователь даёт название товара и/или фото.
 1. Если есть фото — точно определи товар: бренд, модель, объём/размер. Если это продукт из магазина — его название и упаковку.
@@ -19,7 +24,13 @@ const SYSTEM = `Ты помощник по покупкам для семьи в
 5. Собери предложения со ВСЕХ сайтов, где товар есть в наличии, которые удалось найти (по одному лучшему на магазин, до 25):
    крупные и мелкие магазины, маркетплейсы, агрегаторы цен (Ceneo показывает список магазинов — используй его).
    У каждого — цена и доставка. Лучшее — где дешевле всего вместе с доставкой. Отметь б/у.
-6. В конце обязательно вызови инструмент report_offers с результатом. Все тексты — по-русски, коротко.`;
+6. Как только найдёшь первые 3 и больше цены (обычно после первых 1–2 поисков) — вызови report_partial с тем, что уже есть,
+   и продолжай искать: другие магазины, доставку. Пользователь видит эти цены сразу. Можно вызвать ещё раз, когда список заметно вырос.
+7. В конце обязательно вызови инструмент report_offers с полным результатом. Все тексты — по-русски, коротко.`;
+
+const QUICK = `
+БЫСТРЫЙ РЕЖИМ: пользователь хочет ответ за полминуты. Сделай 2–4 поиска (начни с Ceneo и Allegro), страницы не открывай.
+Доставку бери из результатов поиска, если видно; если нет — -1. До 12 предложений. report_partial не нужен — сразу report_offers.`;
 
 const REPORT = {
   name: "report_offers",
@@ -55,7 +66,20 @@ const REPORT = {
   },
 };
 
-// q — the text, img — a base64 JPEG (no data: prefix) or null
+// the first prices, while the search goes on: the phone shows them at once
+const PARTIAL = {
+  name: "report_partial",
+  description: "Показать пользователю цены, найденные к этому моменту, пока поиск продолжается. Потом продолжить поиск.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["product", "offers"],
+    properties: { product: REPORT.input_schema.properties.product, offers: REPORT.input_schema.properties.offers },
+  },
+};
+
+// q — the text, img — a base64 JPEG (no data: prefix) or null; onPartial(result) — the first prices while the search goes on
 // $ per million tokens (input, output) and per web search — to show the phone what a search cost. There is no API that tells
 // the balance left, so the app subtracts these from the sum the person put in. Haiku costs more past 100K prompt tokens.
 const PRICE = {
@@ -72,8 +96,9 @@ function costOf(model, u) {
   return (inCost + (u.output_tokens || 0) * po) / 1e6 + searches * SEARCH;
 }
 
-export async function findOffers(env, { q, img, mode }) {
-  const model = MODELS[mode] || MODELS.fast;
+export async function findOffers(env, { q, img, mode, onPartial }) {
+  const M = MODES[mode] || MODES.fast;
+  const model = M.model;
   let cost = 0;
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const content = [];
@@ -85,19 +110,20 @@ export async function findOffers(env, { q, img, mode }) {
   const seenHosts = new Set();
   let asked = false;
 
-  for (let i = 0; i < 8; i++) {
+  const tools = [
+    { type: "web_search_20260318", name: "web_search", max_uses: M.searches, user_location: { type: "approximate", country: "PL", timezone: "Europe/Warsaw" } },
+    ...(M.fetches ? [{ type: "web_fetch_20260318", name: "web_fetch", max_uses: M.fetches }, PARTIAL] : []),
+    REPORT,
+  ];
+  for (let i = 0; i < 12; i++) {
     const r = await client.beta.messages.create({
       model,
       max_tokens: 16000,
-      system: SYSTEM,
-      output_config: { effort: "medium" },
+      system: M.fetches ? SYSTEM : SYSTEM + QUICK,
+      output_config: { effort: M.effort },
       // Opus: a declined request is re-run by the API on a fallback model; Haiku has no server-side fallback
-      ...(model === MODELS.best ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),
-      tools: [
-        { type: "web_search_20260318", name: "web_search", max_uses: 10, user_location: { type: "approximate", country: "PL", timezone: "Europe/Warsaw" } },
-        { type: "web_fetch_20260318", name: "web_fetch", max_uses: 8 },
-        REPORT,
-      ],
+      ...(model === MODES.best.model ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),
+      tools,
       messages,
     });
     cost += costOf(model, r.usage);
@@ -109,8 +135,15 @@ export async function findOffers(env, { q, img, mode }) {
     }
     if (r.stop_reason === "refusal") { const e = new Error("Поиск отклонён — попробуйте другое описание"); e.cost = cost; throw e; }
     const call = r.content.find((b) => b.type === "tool_use" && b.name === "report_offers");
-    if (call) return { ...clean(call.input, seenHosts), cost: Math.round(cost * 10000) / 10000, model: mode === "best" ? "best" : "fast" };
+    if (call) return { ...clean(call.input, seenHosts), cost: Math.round(cost * 10000) / 10000, mode };
     messages.push({ role: "assistant", content: r.content });
+    // the first prices: shown on the phone, and the search goes on
+    const parts = r.content.filter((b) => b.type === "tool_use" && b.name === "report_partial");
+    if (parts.length) {
+      if (onPartial) { try { await onPartial({ ...clean(parts[parts.length - 1].input, seenHosts), cost: Math.round(cost * 10000) / 10000 }); } catch (e) {} }
+      messages.push({ role: "user", content: parts.map((b) => ({ type: "tool_result", tool_use_id: b.id, content: "Показано пользователю. Продолжай поиск, в конце — report_offers." })) });
+      continue;
+    }
     if (r.stop_reason === "pause_turn") continue;               // the server's search loop paused: send it back to go on
     if (r.stop_reason === "end_turn" && !asked) {               // answered in words: ask for the tool once
       asked = true;

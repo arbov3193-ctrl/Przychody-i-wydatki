@@ -21,7 +21,11 @@ let busy = null;             // {start, q} while the server searches
 let res = LS.get("last", null);   // {q, at, product, query, offers, tips, photo}
 let sortBy = "total";
 let wishCheck = null;        // the «Хочу купить» item being re-checked
-let mode = LS.get("mode", "fast");   // fast — Claude Haiku (cheap), best — Claude Opus (more exact, dearer)
+// quick — Claude Haiku, a few searches (≈30 s); fast — Claude Haiku, every shop with delivery (1–3 min); best — Claude Opus
+let mode = LS.get("mode", "fast");
+const MODE = { quick: { n: "⚡ Быстро", t: "≈30 с", guess: 0.03, wait: "обычно 20–40 секунд" },
+  fast: { n: "📋 Все магазины", t: "1–3 мин", guess: 0.08, wait: "обычно 1–3 минуты: проверяю все сайты и доставку" },
+  best: { n: "🎯 Точнее", t: "Opus", guess: 0.5, wait: "обычно 1–3 минуты: проверяю все сайты и доставку" } };
 
 // ------------------------------------------------------------------ the Anthropic balance
 // Anthropic has no API that tells what is left on the account, so the phone keeps it: the sum put in (entered once, or
@@ -37,7 +41,7 @@ function spend(cost) {
   LS.set("costs", c);
 }
 // what one search usually costs in this mode: the average of the last ones, or a first guess
-function avgCost(m) { const l = (LS.get("costs", {})[m] || []); return l.length ? l.reduce((a, b) => a + b, 0) / l.length : m === "best" ? 0.5 : 0.08; }
+function avgCost(m) { const l = (LS.get("costs", {})[m] || []); return l.length ? l.reduce((a, b) => a + b, 0) / l.length : (MODE[m] || MODE.fast).guess; }
 function balChip() {
   if (!status.ai) return "";
   const b = balance();
@@ -112,7 +116,15 @@ async function poll() {
   let j;
   try { const r = await fetch("/api/job/" + job.id, { cache: "no-store" }); j = await r.json(); } catch (e) { poll.t = setTimeout(poll, 8000); return; }
   if (LS.get("job", null)?.id !== job.id) return;          // picked up meanwhile
-  if (j.status === "run") { poll.t = setTimeout(poll, 4000); return; }
+  if (j.status === "run") {
+    // the first prices while the search goes on
+    if (j.partial && j.partial.offers && j.partial.offers.length && busy && (!busy.partial || busy.partial.offers.length !== j.partial.offers.length)) {
+      busy.partial = { ...j.partial, q: job.q, at: Date.now() };
+      if (tab === "find") render();
+    }
+    poll.t = setTimeout(poll, 3000);
+    return;
+  }
   LS.set("job", null);
   busy = null;
   const was = mode; mode = job.mode || mode; spend(j.cost); mode = was;
@@ -201,17 +213,28 @@ function renderFind() {
     <textarea id="q" rows="2" placeholder="${photo ? "Подсказка к фото (необязательно): размер 42, чёрный…" : "Что ищете? Например: AirPods Pro 2, Lego 42115, Pampers 4 (174 шт)"}">${esc(busy ? busy.q : q)}</textarea>
     ${photo ? `<div class="preview"><img src="${photo}" alt=""><button onclick="dropPhoto()" aria-label="Убрать фото">✕</button></div>` : ""}
     ${photo && !busy ? `<div class="small muted" style="margin-top:4px">Найду товар по самому фото. Можно дописать подсказку: размер, цвет, модель.</div>` : ""}
-    ${status.ai ? `<div class="chips"><button class="${mode === "fast" ? "on" : ""}" onclick="setMode('fast')">💰 Дёшево · ≈ ${usd(avgCost("fast"))}</button>
-      <button class="${mode === "best" ? "on" : ""}" onclick="setMode('best')">🎯 Точнее · ≈ ${usd(avgCost("best"))}</button></div>` : ""}
+    ${status.ai ? `<div class="chips">${Object.entries(MODE).map(([k, m]) => `<button class="${mode === k ? "on" : ""}" onclick="setMode('${k}')">${m.n} <span class="small">≈${usd(avgCost(k))}</span></button>`).join("")}</div>` : ""}
     <div class="btns"><button class="btn ghost" onclick="$('#photo').click()" ${busy ? "disabled" : ""}>📷 Фото</button>
       <button class="btn" onclick="go()" ${busy ? "disabled" : ""}>🔎 ${photo ? "Найти по фото" : "Найти дешевле"}</button></div>`;
   if (!status.ai) html += `<div class="card small">Умный поиск ещё не включён (на сервере нет ключа Claude). Пока — поиск самому по сайтам, от дешёвых:</div>`;
   if (busy) {
     const s = Math.round((Date.now() - busy.start) / 1000);
-    html += `<div class="card wait"><div class="spin"></div><b>${WAIT[Math.min(WAIT.length - 1, Math.floor(s / 15))]}</b>
-      <div class="small muted" style="margin-top:6px">${s} с · обычно 1–3 минуты: проверяю все сайты и доставку.</div>
+    const jm = (LS.get("job", null) || {}).mode || mode;
+    const P = busy.partial;
+    html += P ? `<div class="card row" style="align-items:center"><div class="spin" style="width:26px;height:26px;border-width:3px;margin:0"></div>
+        <div class="sp"><b>Ищу дальше — список дополняется</b><div class="small muted"><span id="waitS">${s}</span> с · уже ${P.offers.length} ${P.offers.length % 10 === 1 && P.offers.length % 100 !== 11 ? "цена" : P.offers.length % 10 >= 2 && P.offers.length % 10 <= 4 && (P.offers.length % 100 < 10 || P.offers.length % 100 >= 20) ? "цены" : "цен"}, проверяю другие магазины и доставку</div></div>
+        ${busy.job ? `<button class="mini" onclick="forgetJob()">Не ждать</button>` : ""}</div>${pushHint()}${resultHtml(P, true)}`
+      : `<div class="card wait"><div class="spin"></div><b id="waitT">${WAIT[Math.min(WAIT.length - 1, Math.floor(s / (jm === "quick" ? 6 : 15)))]}</b>
+      <div class="small muted" style="margin-top:6px"><span id="waitS">${s}</span> с · ${(MODE[jm] || MODE.fast).wait}.${jm === "quick" ? "" : " Первые цены покажу, как только найду."}</div>
       ${pushHint()}${busy.job ? `<button class="mini" style="margin-top:10px" onclick="forgetJob()">Не ждать</button>` : ""}</div>`;
-    clearTimeout(renderFind.t); renderFind.t = setTimeout(() => { if (busy && tab === "find") renderFind(); }, 1000);
+    // only the seconds change each second — the list stays put, so it can be scrolled and tapped
+    clearInterval(renderFind.t);
+    renderFind.t = setInterval(() => {
+      if (!busy || tab !== "find") return clearInterval(renderFind.t);
+      const n = Math.round((Date.now() - busy.start) / 1000), e = $("#waitS"), t = $("#waitT");
+      if (e) e.textContent = n;
+      if (t) t.textContent = WAIT[Math.min(WAIT.length - 1, Math.floor(n / (jm === "quick" ? 6 : 15)))];
+    }, 1000);
   } else if (res && res.error) {
     html += `<div class="card"><b class="neg">Не получилось</b><div class="small muted" style="margin-top:4px">${esc(res.error)}</div>
       <button class="btn ghost" onclick="find(${esc(JSON.stringify(res.q || ""))}, null)">Ещё раз</button></div>`;
@@ -228,7 +251,7 @@ function shipText(o) {
   if (o.ship === null || o.ship === undefined) return `<span class="warn">доставка не указана</span>`;
   return o.ship === 0 ? `<span class="pos">доставка бесплатно</span>` : `доставка ${fmt(o.ship)}`;
 }
-function resultHtml(r) {
+function resultHtml(r, partial) {
   const list = [...r.offers].sort(sortBy === "price" ? (a, b) => a.price - b.price : (a, b) => a.total - b.total || (a.ship === null) - (b.ship === null));
   if (!list.length) return `<div class="card"><b>${esc(r.product || r.q)}</b><div class="small muted" style="margin-top:4px">Цен не нашлось. Попробуйте написать точнее (бренд, модель) или поищите самому по ссылкам ниже.</div></div>`;
   const best = bestOf(r.offers);
@@ -236,14 +259,15 @@ function resultHtml(r) {
   const max = Math.max(...r.offers.map((o) => o.total));
   const shops = new Set(r.offers.map((o) => o.shop.toLowerCase())).size;
   return `<div class="card best"><div class="small muted">${esc(r.product || r.q)}</div>
-      <div class="small" style="margin-top:6px">Дешевле всего с доставкой</div>
+      <div class="small" style="margin-top:6px">${partial ? "Пока дешевле всего" : "Дешевле всего с доставкой"}</div>
       <div class="big">${fmt(best.total)}</div>
       <div class="small">${esc(best.shop)} · товар ${fmt(best.price)} + ${shipText(best)}${best.days ? ` · 🚚 ${esc(best.days)}` : ""}</div>
       ${max > best.total ? `<div class="small pos" style="margin-top:4px">Экономия до ${fmt(max - best.total)} по сравнению с самым дорогим</div>` : ""}
       ${used ? `<div class="small warn" style="margin-top:4px">Б/у дешевле: ${fmt(used.total)} на ${esc(used.shop)}</div>` : ""}
       <a class="btn" href="${esc(safeUrl(best.url))}" target="_blank" rel="noopener">Открыть ${esc(best.shop)} ↗</a>
-      <button class="btn ghost" onclick="saveWish()">⭐ В «Хочу купить» — следить за ценой</button></div>
-    <h2>Все магазины · ${shops}</h2>
+      ${partial ? "" : `<button class="btn ghost" onclick="saveWish()">⭐ В «Хочу купить» — следить за ценой</button>`}</div>
+    ${r.incomplete ? `<div class="small warn" style="margin-top:8px">Поиск прервался — показаны цены, которые успел найти.</div>` : ""}
+    <h2>${partial ? "Найдено пока" : "Все магазины"} · ${shops}</h2>
     <div class="chips"><button class="${sortBy === "total" ? "on" : ""}" onclick="setSort('total')">Итого с доставкой</button><button class="${sortBy === "price" ? "on" : ""}" onclick="setSort('price')">Цена товара</button></div>
     <div class="card">${list.map((o) => `<a class="offer" href="${esc(safeUrl(o.url))}" target="_blank" rel="noopener">
       <div class="sp"><div class="n">${esc(o.shop)}${o === best ? `<span class="tag g">дешевле всего</span>` : ""}${o.used ? `<span class="tag y">б/у</span>` : ""}${o.checked ? "" : `<span class="tag" title="Сайта не было в результатах поиска — ссылка ведёт на поиск">поиск</span>`}</div>
@@ -252,7 +276,7 @@ function resultHtml(r) {
         <div class="small muted">${o.days ? "🚚 " + esc(o.days) : "🚚 срок не указан"}${o.note ? " · " + esc(o.note) : ""}</div></div>
       <div class="r"><div class="tot">${fmt(o.total)}</div><div class="small muted">итого</div>${o.total > best.total ? `<div class="small neg">+${fmt(o.total - best.total)}</div>` : ""}<div class="small muted" style="margin-top:4px">↗</div></div></a>`).join("")}</div>
     ${r.tips && r.tips.length ? `<h2>💡 Как сэкономить</h2><div class="card small">${r.tips.map((t) => `<div style="margin:4px 0">• ${esc(t)}</div>`).join("")}</div>` : ""}
-    <div class="small muted" style="margin-top:8px">${r.cost ? `Поиск стоил ≈ ${usd(r.cost)}. ` : ""}Найдено ${new Date(r.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Цены и доставка — как на сайтах при поиске; перед покупкой проверьте на сайте.</div>`;
+    ${partial ? "" : `<div class="small muted" style="margin-top:8px">${r.cost ? `Поиск стоил ≈ ${usd(r.cost)}. ` : ""}Найдено ${new Date(r.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Цены и доставка — как на сайтах при поиске; перед покупкой проверьте на сайте.</div>`}`;
 }
 window.setSort = (s) => { sortBy = s; render(); };
 window.find = find;

@@ -6,8 +6,9 @@
 //
 //   GET  /api/status         → {ai, code, vapid}   ai: the ANTHROPIC_API_KEY secret is set; code: an access code is needed;
 //                                                  vapid: the key the phone subscribes to notifications with
-//   POST /api/find  {q, img, mode: "fast"|"best", sub?} (X-Code when APP_CODE is set) → {job}
-//   GET  /api/job/<job>      → {status: "run"|"done"|"error", result?: {product, query, offers: […], tips, cost ($)}, error?, cost?}
+//   POST /api/find  {q, img, mode: "quick"|"fast"|"best", sub?} (X-Code when APP_CODE is set) → {job}
+//   GET  /api/job/<job>      → {status: "run"|"done"|"error", result?: {product, query, offers: […], tips, cost ($)}, error?, cost?,
+//                               partial?: {product, offers} — the first prices while the search goes on}
 //
 // Secrets (wrangler secret put …): ANTHROPIC_API_KEY — for the search itself; APP_CODE — optional, so that only those who know
 // the code can spend the key (the app asks for it once and keeps it on the phone).
@@ -37,7 +38,7 @@ export default {
         const sub = body.sub && typeof body.sub.endpoint === "string" && /^https:\/\//.test(body.sub.endpoint) && body.sub.keys ? body.sub : null;
         const job = rand(20);
         const r = await jobOf(env, job).fetch("https://internal/start", { method: "POST",
-          body: JSON.stringify({ id: job, q, img, mode: body.mode === "best" ? "best" : "fast", sub, origin: url.origin }) });
+          body: JSON.stringify({ id: job, q, img, mode: ["quick", "best"].includes(body.mode) ? body.mode : "fast", sub, origin: url.origin }) });
         return r.ok ? json({ job }) : json({ error: "Не получилось начать поиск" }, 500);
       }
       const jm = url.pathname.match(/^\/api\/job\/([a-z0-9]{20})$/);
@@ -73,7 +74,7 @@ export class Job extends DurableObject {
     if (url.pathname === "/get") {
       const j = await s.get("job");
       if (!j) return json({ status: "error", error: "Поиск не найден — возможно, прошло больше 3 дней" }, 404);
-      return json({ status: j.status, result: j.result, error: j.error, noMoney: j.noMoney, cost: j.cost || 0, at: j.at, q: j.q });
+      return json({ status: j.status, result: j.result, partial: j.status === "run" ? j.partial : undefined, error: j.error, noMoney: j.noMoney, cost: j.cost || 0, at: j.at, q: j.q });
     }
     return json({ error: "not found" }, 404);
   }
@@ -89,10 +90,21 @@ export class Job extends DurableObject {
     await s.put("job", j);
     if (j.status === "run") {
       try {
-        const result = await findOffers(this.env, { q: j.q, img: await s.get("img"), mode: j.mode });
+        const result = await findOffers(this.env, { q: j.q, img: await s.get("img"), mode: j.mode,
+          onPartial: async (p) => { j.partial = p; await s.put("job", j); } });
+        delete j.partial;
         Object.assign(j, { status: "done", result, cost: result.cost });
       } catch (e) {
         const msg = String(e.message || e);
+        // the search broke off after the first prices: they are better than nothing
+        if (j.partial && j.partial.offers && j.partial.offers.length) {
+          Object.assign(j, { status: "done", result: { ...j.partial, query: j.q, tips: [], cost: e.cost || 0, incomplete: true }, cost: e.cost || 0 });
+          delete j.partial;
+          await s.delete("img"); await s.put("job", j);
+          if (j.sub) await notify(this.env, j);
+          await s.setAlarm(j.at + KEEP);
+          return;
+        }
         const noMoney = /credit balance/i.test(msg);
         Object.assign(j, { status: "error", cost: e.cost || 0, noMoney,
           error: noMoney ? "На балансе Anthropic кончились деньги — пополните: platform.claude.com → Billing"
