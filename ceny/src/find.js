@@ -56,8 +56,25 @@ const REPORT = {
 };
 
 // q — the text, img — a base64 JPEG (no data: prefix) or null
+// $ per million tokens (input, output) and per web search — to show the phone what a search cost. There is no API that tells
+// the balance left, so the app subtracts these from the sum the person put in. Haiku costs more past 100K prompt tokens.
+const PRICE = {
+  "claude-haiku-5-5": (inp) => (inp > 100000 ? [0.5, 2.5] : [0.1, 0.5]),
+  "claude-opus-5-5": () => [4, 20],
+};
+const SEARCH = 10 / 1000;
+function costOf(model, u) {
+  if (!u) return 0;
+  const inp = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+  const [pi, po] = PRICE[model](inp);
+  const inCost = ((u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * 0.1) * pi;
+  const searches = (u.server_tool_use && u.server_tool_use.web_search_requests) || 0;   // web fetch is not billed
+  return (inCost + (u.output_tokens || 0) * po) / 1e6 + searches * SEARCH;
+}
+
 export async function findOffers(env, { q, img, mode }) {
   const model = MODELS[mode] || MODELS.fast;
+  let cost = 0;
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const content = [];
   if (img) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } });
@@ -81,15 +98,16 @@ export async function findOffers(env, { q, img, mode }) {
       ],
       messages,
     });
+    cost += costOf(model, r.usage);
     for (const b of r.content) {
       if (b.type === "web_search_tool_result" && Array.isArray(b.content)) {
         for (const x of b.content) { const h = hostOf(x.url); if (h) seenHosts.add(h); }
       }
       if (b.type === "web_fetch_tool_result" && b.content && b.content.url) { const h = hostOf(b.content.url); if (h) seenHosts.add(h); }
     }
-    if (r.stop_reason === "refusal") throw new Error("Поиск отклонён — попробуйте другое описание");
+    if (r.stop_reason === "refusal") { const e = new Error("Поиск отклонён — попробуйте другое описание"); e.cost = cost; throw e; }
     const call = r.content.find((b) => b.type === "tool_use" && b.name === "report_offers");
-    if (call) return clean(call.input, seenHosts);
+    if (call) return { ...clean(call.input, seenHosts), cost: Math.round(cost * 10000) / 10000, model: mode === "best" ? "best" : "fast" };
     messages.push({ role: "assistant", content: r.content });
     if (r.stop_reason === "pause_turn") continue;               // the server's search loop paused: send it back to go on
     if (r.stop_reason === "end_turn" && !asked) {               // answered in words: ask for the tool once
@@ -99,7 +117,9 @@ export async function findOffers(env, { q, img, mode }) {
     }
     break;
   }
-  throw new Error("Не получилось собрать цены — попробуйте ещё раз");
+  const e = new Error("Не получилось собрать цены — попробуйте ещё раз");
+  e.cost = cost;
+  throw e;
 }
 
 const r2 = (n) => Math.round(n * 100) / 100;

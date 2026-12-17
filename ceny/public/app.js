@@ -24,6 +24,39 @@ let wishCheck = null;        // the «Хочу купить» item being re-chec
 let mode = LS.get("mode", "fast");   // fast — Claude Haiku (cheap), best — Claude Opus (more exact, dearer)
 let ocr = "";                // «reading the photo» progress, free: on the phone itself
 
+// ------------------------------------------------------------------ the Anthropic balance
+// Anthropic has no API that tells what is left on the account, so the phone keeps it: the sum put in (entered once, or
+// corrected from platform.claude.com → Billing) minus what each search cost (the server counts it from the usage).
+const usd = (n) => "$" + (Math.round((n || 0) * 100) / 100).toFixed(2).replace(".", ",");
+function balance() { const b = LS.get("bal", null); return b ? { ...b, left: b.amount - b.spent } : null; }
+function spend(cost) {
+  if (!(cost > 0)) return;
+  const b = LS.get("bal", null);
+  if (b) { b.spent = Math.round((b.spent + cost) * 10000) / 10000; LS.set("bal", b); }
+  const c = LS.get("costs", { fast: [], best: [] });
+  (c[mode] = [...(c[mode] || []), cost].slice(-10));
+  LS.set("costs", c);
+}
+// what one search usually costs in this mode: the average of the last ones, or a first guess
+function avgCost(m) { const l = (LS.get("costs", {})[m] || []); return l.length ? l.reduce((a, b) => a + b, 0) / l.length : m === "best" ? 0.5 : 0.08; }
+function balChip() {
+  if (!status.ai) return "";
+  const b = balance();
+  if (!b) return `<button class="bal" onclick="setBalance()">💳 Баланс?</button>`;
+  const n = Math.floor(Math.max(0, b.left) / avgCost(mode));
+  const cls = b.left <= avgCost(mode) * 2 ? "neg" : b.left <= avgCost(mode) * 10 ? "warn" : "pos";
+  return `<button class="bal ${cls}" onclick="setBalance()">💳 ≈ ${usd(b.left)}<small>≈ ${n} ${n % 10 === 1 && n % 100 !== 11 ? "поиск" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "поиска" : "поисков"}</small></button>`;
+}
+window.setBalance = () => {
+  const b = balance();
+  const t = prompt(`Сколько сейчас на балансе Anthropic, в $?\n(Посмотреть: platform.claude.com → Settings → Billing.)${b ? `\nСейчас по подсчёту приложения: ≈ ${usd(b.left)}, потрачено с ${b.date.slice(8, 10)}.${b.date.slice(5, 7)}: ${usd(b.spent)}` : ""}`, b ? (Math.round(b.left * 100) / 100).toString().replace(".", ",") : "5");
+  if (t === null) return;
+  const v = Number(String(t).replace(",", ".").replace(/[^\d.]/g, ""));
+  if (!(v >= 0)) return;
+  LS.set("bal", { amount: v, spent: 0, date: today() });
+  render();
+};
+
 // ------------------------------------------------------------------ search
 
 // the links work without the AI too: every big site's own search with the words filled in
@@ -54,8 +87,11 @@ async function find(text, img) {
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) { busy = null; LS.set("code", ""); status.code = true; askCode(); return; }
     if (j.noKey) { status.ai = false; LS.set("status", status); throw new Error("nokey"); }
+    spend(j.cost);
+    if (j.noMoney) { const b = LS.get("bal", null); if (b) { b.spent = b.amount; LS.set("bal", b); } }
     if (!r.ok) throw new Error(j.error || "Ошибка " + r.status);
     res = { ...j, q: text, at: Date.now(), photo: !!img };
+    if (j.cost) setTimeout(() => toast(`Поиск стоил ≈ ${usd(j.cost)}`), 400);
     LS.set("last", res);
     const h = LS.get("hist", []).filter((x) => x.q !== text || x.product !== res.product);
     LS.set("hist", [res, ...h].slice(0, 25));
@@ -141,12 +177,12 @@ function render() {
 const WAIT = ["Определяю товар…", "Ищу магазины…", "Сравниваю цены на Ceneo…", "Смотрю Allegro и Amazon…", "Проверяю доставку…", "Считаю итог с доставкой…"];
 function renderFind() {
   const cur = $("#q"); if (cur && !busy) q = cur.value;   // what is typed survives a redraw
-  let html = `<h1>Где дешевле</h1>
+  let html = `<div class="row"><h1 class="sp">Где дешевле</h1>${balChip()}</div>
     <textarea id="q" rows="2" placeholder="Что ищете? Например: AirPods Pro 2, Lego 42115, Pampers 4 (174 шт)">${esc(busy ? busy.q : q)}</textarea>
     ${photo ? `<div class="preview"><img src="${photo}" alt=""><button onclick="dropPhoto()" aria-label="Убрать фото">✕</button></div>` : ""}
     ${ocr ? `<div class="small muted">📖 Читаю текст с фото… <span id="ocr">${ocr}</span></div>` : ""}
-    ${status.ai ? `<div class="chips"><button class="${mode === "fast" ? "on" : ""}" onclick="setMode('fast')">💰 Дёшево · ≈0,03–0,15 $</button>
-      <button class="${mode === "best" ? "on" : ""}" onclick="setMode('best')">🎯 Точнее · ≈0,2–1 $</button></div>` : ""}
+    ${status.ai ? `<div class="chips"><button class="${mode === "fast" ? "on" : ""}" onclick="setMode('fast')">💰 Дёшево · ≈ ${usd(avgCost("fast"))}</button>
+      <button class="${mode === "best" ? "on" : ""}" onclick="setMode('best')">🎯 Точнее · ≈ ${usd(avgCost("best"))}</button></div>` : ""}
     <div class="btns"><button class="btn ghost" onclick="$('#photo').click()" ${busy ? "disabled" : ""}>📷 Фото</button>
       <button class="btn" onclick="go()" ${busy ? "disabled" : ""}>🔎 Найти дешевле</button></div>`;
   if (!status.ai) html += `<div class="card small">Умный поиск ещё не включён (на сервере нет ключа Claude). Пока — поиск самому по сайтам, от дешёвых:</div>`;
@@ -195,7 +231,7 @@ function resultHtml(r) {
         <div class="small muted">${o.days ? "🚚 " + esc(o.days) : "🚚 срок не указан"}${o.note ? " · " + esc(o.note) : ""}</div></div>
       <div class="r"><div class="tot">${fmt(o.total)}</div><div class="small muted">итого</div>${o.total > best.total ? `<div class="small neg">+${fmt(o.total - best.total)}</div>` : ""}<div class="small muted" style="margin-top:4px">↗</div></div></a>`).join("")}</div>
     ${r.tips && r.tips.length ? `<h2>💡 Как сэкономить</h2><div class="card small">${r.tips.map((t) => `<div style="margin:4px 0">• ${esc(t)}</div>`).join("")}</div>` : ""}
-    <div class="small muted" style="margin-top:8px">Найдено ${new Date(r.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Цены и доставка — как на сайтах при поиске; перед покупкой проверьте на сайте.</div>`;
+    <div class="small muted" style="margin-top:8px">${r.cost ? `Поиск стоил ≈ ${usd(r.cost)}. ` : ""}Найдено ${new Date(r.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Цены и доставка — как на сайтах при поиске; перед покупкой проверьте на сайте.</div>`;
 }
 window.setSort = (s) => { sortBy = s; render(); };
 window.find = find;

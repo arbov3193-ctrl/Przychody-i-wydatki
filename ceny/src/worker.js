@@ -2,7 +2,7 @@
 // it is sold, with the delivery cost and time and the total.
 //
 //   GET  /api/status         → {ai, code}   ai: the ANTHROPIC_API_KEY secret is set; code: an access code is needed
-//   POST /api/find  {q, img, mode: "fast"|"best"} (X-Code when APP_CODE is set) → {product, query, offers: [{shop, title, price, ship, total, days, url…}], tips}
+//   POST /api/find  {q, img, mode: "fast"|"best"} (X-Code when APP_CODE is set) → {product, query, offers: [{shop, title, price, ship, total, days, url…}], tips, cost ($)}
 //
 // Secrets (wrangler secret put …): ANTHROPIC_API_KEY — for the search itself; APP_CODE — optional, so that only those who know
 // the code can spend the key (the app asks for it once and keeps it on the phone).
@@ -24,7 +24,10 @@ export default {
       try {
         return json(await findOffers(env, { q, img, mode: body.mode === "best" ? "best" : "fast" }));
       } catch (e) {
-        return json({ error: String(e.message || e).slice(0, 200) }, 502);
+        // a failed search can still have cost something: the phone subtracts it too
+        const msg = String(e.message || e);
+        const out = /credit balance/i.test(msg) ? "На балансе Anthropic кончились деньги — пополните: platform.claude.com → Billing" : msg.slice(0, 200);
+        return json({ error: out, noMoney: /credit balance/i.test(msg) || undefined, cost: e.cost || 0 }, 502);
       }
     }
     return json({ error: "not found" }, 404);
