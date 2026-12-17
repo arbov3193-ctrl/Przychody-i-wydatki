@@ -3,7 +3,8 @@
 // secret ANTHROPIC_API_KEY; without it the app only shows ready-made search links (Ceneo, Allegro, Google Shopping…).
 import Anthropic from "@anthropic-ai/sdk";
 
-const MODEL = "claude-opus-5-5";
+// «fast» — Claude Haiku 5.5: many times cheaper, a bit worse at photos and finds fewer shops; «best» — Claude Opus 5.5
+const MODELS = { fast: "claude-haiku-5-5", best: "claude-opus-5-5" };
 
 const SYSTEM = `Ты помощник по покупкам для семьи в Польше (валюта — злотые, PLN). Пользователь даёт название товара и/или фото.
 1. Если есть фото — точно определи товар: бренд, модель, объём/размер. Если это продукт из магазина — его название и упаковку.
@@ -55,7 +56,8 @@ const REPORT = {
 };
 
 // q — the text, img — a base64 JPEG (no data: prefix) or null
-export async function findOffers(env, { q, img }) {
+export async function findOffers(env, { q, img, mode }) {
+  const model = MODELS[mode] || MODELS.fast;
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const content = [];
   if (img) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } });
@@ -66,12 +68,12 @@ export async function findOffers(env, { q, img }) {
 
   for (let i = 0; i < 8; i++) {
     const r = await client.beta.messages.create({
-      model: MODEL,
+      model,
       max_tokens: 16000,
       system: SYSTEM,
       output_config: { effort: "medium" },
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      // Opus: a declined request is re-run by the API on a fallback model; Haiku has no server-side fallback
+      ...(model === MODELS.best ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),
       tools: [
         { type: "web_search_20260318", name: "web_search", max_uses: 10, user_location: { type: "approximate", country: "PL", timezone: "Europe/Warsaw" } },
         { type: "web_fetch_20260318", name: "web_fetch", max_uses: 8 },

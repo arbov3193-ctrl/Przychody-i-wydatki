@@ -2,7 +2,7 @@
 // it is sold, with the delivery cost and time and the total.
 //
 //   GET  /api/status         → {ai, code}   ai: the ANTHROPIC_API_KEY secret is set; code: an access code is needed
-//   POST /api/find  {q, img} (X-Code when APP_CODE is set) → {product, query, offers: [{shop, title, price, ship, total, days, url…}], tips}
+//   POST /api/find  {q, img, mode: "fast"|"best"} (X-Code when APP_CODE is set) → {product, query, offers: [{shop, title, price, ship, total, days, url…}], tips}
 //
 // Secrets (wrangler secret put …): ANTHROPIC_API_KEY — for the search itself; APP_CODE — optional, so that only those who know
 // the code can spend the key (the app asks for it once and keeps it on the phone).
@@ -22,7 +22,7 @@ export default {
       if (!q && !img) return json({ error: "Напишите, что ищете, или сфотографируйте" }, 400);
       if (img.length > 1500000) return json({ error: "Фото слишком большое" }, 400);
       try {
-        return json(await findOffers(env, { q, img }));
+        return json(await findOffers(env, { q, img, mode: body.mode === "best" ? "best" : "fast" }));
       } catch (e) {
         return json({ error: String(e.message || e).slice(0, 200) }, 502);
       }

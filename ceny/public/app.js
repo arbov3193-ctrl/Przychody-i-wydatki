@@ -21,6 +21,8 @@ let busy = null;             // {start, q} while the server searches
 let res = LS.get("last", null);   // {q, at, product, query, offers, tips, photo}
 let sortBy = "total";
 let wishCheck = null;        // the «Хочу купить» item being re-checked
+let mode = LS.get("mode", "fast");   // fast — Claude Haiku (cheap), best — Claude Opus (more exact, dearer)
+let ocr = "";                // «reading the photo» progress, free: on the phone itself
 
 // ------------------------------------------------------------------ search
 
@@ -48,7 +50,7 @@ async function find(text, img) {
   busy = { start: Date.now(), q: text };
   render();
   try {
-    const r = await fetch("/api/find", { method: "POST", headers: { "Content-Type": "application/json", "X-Code": LS.get("code", "") }, body: JSON.stringify({ q: text, img: img || undefined }) });
+    const r = await fetch("/api/find", { method: "POST", headers: { "Content-Type": "application/json", "X-Code": LS.get("code", "") }, body: JSON.stringify({ q: text, img: img || undefined, mode }) });
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) { busy = null; LS.set("code", ""); status.code = true; askCode(); return; }
     if (j.noKey) { status.ai = false; LS.set("status", status); throw new Error("nokey"); }
@@ -67,13 +69,44 @@ async function find(text, img) {
 }
 
 window.go = () => { q = $("#q").value.trim(); find(q, photo); };
-window.dropPhoto = () => { photo = null; render(); };
+window.setMode = (m) => { mode = m; LS.set("mode", m); q = $("#q").value; render(); };
+window.dropPhoto = () => { photo = null; ocr = ""; render(); };
 $("#photo").addEventListener("change", async (e) => {
   const f = e.target.files[0]; e.target.value = "";
   if (!f) return;
-  try { photo = await shrink(f, 1280, 0.75); } catch (x) { toast("Не получилось открыть фото"); }
+  try { photo = await shrink(f, 1280, 0.75); } catch (x) { toast("Не получилось открыть фото"); return; }
   render();
+  readPhoto(photo);
 });
+
+// Free: the words on the box or price tag are read on the phone (tesseract), so the links can be used without the paid search
+let tess = null;
+function loadTesseract() {
+  if (tess) return tess;
+  tess = new Promise((ok, no) => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+    sc.onload = () => ok(window.Tesseract); sc.onerror = () => { tess = null; no(new Error("load")); };
+    document.head.appendChild(sc);
+  });
+  return tess;
+}
+async function readPhoto(img) {
+  ocr = "0%"; render();
+  try {
+    const T = await loadTesseract();
+    const { data } = await T.recognize(img, "pol+eng", { logger: (m) => { if (m.progress && m.status === "recognizing text") { ocr = Math.round(m.progress * 100) + "%"; const e = $("#ocr"); if (e) e.textContent = ocr; } } });
+    if (photo !== img) return;
+    // the biggest, clearest words: lines with letters, without prices, codes and the small print
+    const words = (data.lines || []).filter((l) => l.confidence > 55).sort((a, b) => (b.bbox.y1 - b.bbox.y0) - (a.bbox.y1 - a.bbox.y0))
+      .map((l) => l.text.replace(/[^\p{L}\d .,+%-]/gu, " ").replace(/\s+/g, " ").trim()).filter((t) => /\p{L}{3,}/u.test(t) && t.length < 60).slice(0, 3);
+    const text = words.join(" ").split(" ").slice(0, 8).join(" ");
+    const el = $("#q");
+    if (text && el && !el.value.trim()) { el.value = text; q = text; }
+    ocr = ""; render();
+    toast(text ? "Текст с фото прочитан — поправьте, если надо" : "Текст на фото не нашёлся — напишите название");
+  } catch (e) { ocr = ""; render(); }
+}
 function shrink(file, max, qual) {
   return new Promise((ok, no) => {
     const img = new Image(), url = URL.createObjectURL(file);
@@ -107,9 +140,13 @@ function render() {
 
 const WAIT = ["Определяю товар…", "Ищу магазины…", "Сравниваю цены на Ceneo…", "Смотрю Allegro и Amazon…", "Проверяю доставку…", "Считаю итог с доставкой…"];
 function renderFind() {
+  const cur = $("#q"); if (cur && !busy) q = cur.value;   // what is typed survives a redraw
   let html = `<h1>Где дешевле</h1>
     <textarea id="q" rows="2" placeholder="Что ищете? Например: AirPods Pro 2, Lego 42115, Pampers 4 (174 шт)">${esc(busy ? busy.q : q)}</textarea>
     ${photo ? `<div class="preview"><img src="${photo}" alt=""><button onclick="dropPhoto()" aria-label="Убрать фото">✕</button></div>` : ""}
+    ${ocr ? `<div class="small muted">📖 Читаю текст с фото… <span id="ocr">${ocr}</span></div>` : ""}
+    ${status.ai ? `<div class="chips"><button class="${mode === "fast" ? "on" : ""}" onclick="setMode('fast')">💰 Дёшево · ≈0,03–0,15 $</button>
+      <button class="${mode === "best" ? "on" : ""}" onclick="setMode('best')">🎯 Точнее · ≈0,2–1 $</button></div>` : ""}
     <div class="btns"><button class="btn ghost" onclick="$('#photo').click()" ${busy ? "disabled" : ""}>📷 Фото</button>
       <button class="btn" onclick="go()" ${busy ? "disabled" : ""}>🔎 Найти дешевле</button></div>`;
   if (!status.ai) html += `<div class="card small">Умный поиск ещё не включён (на сервере нет ключа Claude). Пока — поиск самому по сайтам, от дешёвых:</div>`;
