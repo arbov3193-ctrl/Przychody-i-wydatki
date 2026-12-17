@@ -264,16 +264,18 @@ function resultHtml(r, partial) {
       <div class="small">${esc(best.shop)} · товар ${fmt(best.price)} + ${shipText(best)}${best.days ? ` · 🚚 ${esc(best.days)}` : ""}</div>
       ${max > best.total ? `<div class="small pos" style="margin-top:4px">Экономия до ${fmt(max - best.total)} по сравнению с самым дорогим</div>` : ""}
       ${used ? `<div class="small warn" style="margin-top:4px">Б/у дешевле: ${fmt(used.total)} на ${esc(used.shop)}</div>` : ""}
-      <a class="btn" href="${esc(safeUrl(best.url))}" target="_blank" rel="noopener">Открыть ${esc(best.shop)} ↗</a>
+      ${best.listing ? `<div class="small warn" style="margin-top:6px">Ссылки на само предложение нет — откроется поиск, там цена может отличаться</div>` : best.sure ? `<div class="small pos" style="margin-top:4px">✓ Цена проверена на странице предложения</div>` : ""}
+      <a class="btn" href="${esc(safeUrl(best.url))}" target="_blank" rel="noopener">${best.listing ? "Открыть поиск" : "Открыть предложение"} · ${esc(best.shop)} ↗</a>
       ${partial ? "" : `<button class="btn ghost" onclick="saveWish()">⭐ В «Хочу купить» — следить за ценой</button>`}</div>
     ${r.incomplete ? `<div class="small warn" style="margin-top:8px">Поиск прервался — показаны цены, которые успел найти.</div>` : ""}
     <h2>${partial ? "Найдено пока" : "Все магазины"} · ${shops}</h2>
     <div class="chips"><button class="${sortBy === "total" ? "on" : ""}" onclick="setSort('total')">Итого с доставкой</button><button class="${sortBy === "price" ? "on" : ""}" onclick="setSort('price')">Цена товара</button></div>
     <div class="card">${list.map((o) => `<a class="offer" href="${esc(safeUrl(o.url))}" target="_blank" rel="noopener">
-      <div class="sp"><div class="n">${esc(o.shop)}${o === best ? `<span class="tag g">дешевле всего</span>` : ""}${o.used ? `<span class="tag y">б/у</span>` : ""}${o.checked ? "" : `<span class="tag" title="Сайта не было в результатах поиска — ссылка ведёт на поиск">поиск</span>`}</div>
+      <div class="sp"><div class="n">${esc(o.shop)}${o === best ? `<span class="tag g">дешевле всего</span>` : ""}${o.used ? `<span class="tag y">б/у</span>` : ""}${o.listing ? `<span class="tag y">🔍 поиск</span>` : o.sure ? `<span class="tag g">✓ цена проверена</span>` : ""}</div>
         <div class="t">${esc(o.title)}</div>
         <div class="small">${fmt(o.price)} · ${shipText(o)}</div>
-        <div class="small muted">${o.days ? "🚚 " + esc(o.days) : "🚚 срок не указан"}${o.note ? " · " + esc(o.note) : ""}</div></div>
+        <div class="small muted">${o.days ? "🚚 " + esc(o.days) : "🚚 срок не указан"}${o.note ? " · " + esc(o.note) : ""}</div>
+        ${o.listing ? `<div class="small warn">Ссылка на поиск, а не на само предложение — там цена может быть другой</div>` : ""}</div>
       <div class="r"><div class="tot">${fmt(o.total)}</div><div class="small muted">итого</div>${o.total > best.total ? `<div class="small neg">+${fmt(o.total - best.total)}</div>` : ""}<div class="small muted" style="margin-top:4px">↗</div></div></a>`).join("")}</div>
     ${r.tips && r.tips.length ? `<h2>💡 Как сэкономить</h2><div class="card small">${r.tips.map((t) => `<div style="margin:4px 0">• ${esc(t)}</div>`).join("")}</div>` : ""}
     ${partial ? "" : `<div class="small muted" style="margin-top:8px">${r.cost ? `Поиск стоил ≈ ${usd(r.cost)}. ` : ""}Найдено ${new Date(r.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Цены и доставка — как на сайтах при поиске; перед покупкой проверьте на сайте.</div>`}`;
@@ -295,9 +297,11 @@ window.saveWish = () => {
   toast("⭐ Сохранено");
 };
 // the best offer is the cheapest new one with delivery; a used one counts only when nothing new was found
+// the best offer: the cheapest new one with delivery whose link leads to the offer itself (not to a search page, where that
+// price may not be); then any new one; a used one only when nothing new was found
 function bestOf(offers) {
   const by = [...offers].sort((a, b) => a.total - b.total);
-  return by.find((o) => !o.used) || by[0];
+  return by.find((o) => !o.used && !o.listing) || by.find((o) => !o.used) || by[0];
 }
 const pick = (o) => ({ total: o.total, price: o.price, ship: o.ship, days: o.days, shop: o.shop, url: o.url });
 function updateWish(id, r) {

@@ -17,7 +17,12 @@ const SYSTEM = `Ты помощник по покупкам для семьи в
    Ceneo, Allegro, Amazon.pl, Media Expert, x-kom, RTV Euro AGD, Biedronka, Lidl, Rossmann, Hebe, Pepco, Action, IKEA, Leroy Merlin,
    Decathlon, Zalando, AliExpress, Temu, OLX (б/у) и другие — что подходит товару. Сравнивай цены на агрегаторе Ceneo.
 3. Бери только предложения, которые видел в результатах поиска, с реальной ссылкой и ценой. Не выдумывай ссылки и цены.
-   Ссылку давай на страницу товара или поиска в магазине, которую видел. Цены переводи в PLN, если они в другой валюте (примерно).
+   ССЫЛКА — ТОЛЬКО НА КОНКРЕТНОЕ ПРЕДЛОЖЕНИЕ: страницу этого товара у этого продавца (allegro.pl/oferta/…, страница товара
+   в магазине, ceneo.pl/<номер> — карточка товара). НЕ давай ссылки на поиск, листинг, категорию (allegro.pl/listing,
+   ?string=, /szukaj, /search, /kategoria): человек откроет список, а твоей цены там не будет. Цена из сниппета листинга
+   часто устаревшая — если видел предложение только в листинге, найди его страницу (поиском по названию и продавцу) и открой её.
+   price_checked = true, только если цена видна на самой странице предложения (открыл её или она в результатах поиска именно этой страницы).
+   Цены переводи в PLN, если они в другой валюте (примерно).
 4. Для каждого предложения выясни доставку в Польшу: сколько стоит (самая дешёвая доставка: пачкомат InPost, курьер, почта;
    0 — если бесплатно; −1 — если так и не удалось узнать) и сколько дней ждать («завтра», «1–2 дня», «7–20 дней из Китая»).
    Если доставку не видно в поиске — открой страницу товара (web_fetch) и посмотри там. Самовывоз из магазина — тоже вариант: доставка 0.
@@ -48,7 +53,7 @@ const REPORT = {
         items: {
           type: "object",
           additionalProperties: false,
-          required: ["shop", "title", "price", "url", "delivery_cost", "delivery_time", "note", "used"],
+          required: ["shop", "title", "price", "url", "price_checked", "delivery_cost", "delivery_time", "note", "used"],
           properties: {
             shop: { type: "string", description: "Магазин или сайт" },
             title: { type: "string", description: "Название товара на сайте" },
@@ -58,6 +63,7 @@ const REPORT = {
             delivery_time: { type: "string", description: "Срок доставки: «завтра», «1–2 дня», «10–20 дней»; способ, если важно (InPost, самовывоз); пусто — неизвестно" },
             note: { type: "string", description: "Короткая пометка: акция, другой объём, с карты лояльности, или пусто" },
             used: { type: "boolean", description: "б/у или с рук" },
+            price_checked: { type: "boolean", description: "Цена видна на самой странице этого предложения (не в листинге/поиске)" },
           },
         },
       },
@@ -164,6 +170,8 @@ function hostOf(u) {
 
 // The model's report, checked: strings cut, prices real numbers, links only http(s). A link to a site that never came up
 // in the search results becomes a Google search for that title on that site, so a made-up page cannot be opened.
+// a link to a search, listing or category page, not to the offer itself: the price on it is not the one shown
+const LISTING = /allegro\.pl\/(listing|kategoria|uzytkownik)|[?&](string|q|query|k|search|szukaj|search_key|_nkw)=|\/(szukaj|search|wyszukiwanie|listing|s)(\/|\?|$)|;szukaj-|\/w\/wholesale-|search_result/i;
 export function clean(o, seenHosts) {
   const str = (v, n) => String(v ?? "").trim().slice(0, n);
   const offers = (Array.isArray(o.offers) ? o.offers : []).map((x) => {
@@ -177,7 +185,8 @@ export function clean(o, seenHosts) {
     const dc = Number(x.delivery_cost);
     const ship = Number.isFinite(dc) && dc >= 0 && dc < 10000 ? r2(dc) : null;    // null — unknown
     return { shop: str(x.shop, 60) || h, title: str(x.title, 160), price: p, ship, total: ship === null ? p : r2(p + ship),
-      days: str(x.delivery_time, 80), url, note: str(x.note, 160), used: !!x.used, checked: known };
+      days: str(x.delivery_time, 80), url, note: str(x.note, 160), used: !!x.used, checked: known,
+      listing: !known || LISTING.test(url), sure: known && !LISTING.test(url) && x.price_checked === true };
   }).filter(Boolean).filter((x) => x.price)
     // the cheapest with delivery first; an offer whose delivery is unknown goes after the known ones of the same total
     .sort((a, b) => a.total - b.total || (a.ship === null) - (b.ship === null)).slice(0, 30);
