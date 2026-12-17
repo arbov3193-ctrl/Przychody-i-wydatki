@@ -76,31 +76,81 @@ function links(text) {
 const linkChips = (text) => `<div class="chips">${links(text).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join("")}
   <a href="https://lens.google.com/" target="_blank" rel="noopener">📷 Google Lens ↗</a></div>`;
 
+// The search runs on the server: the phone hands in a job (kept in «job» on the phone) and may be closed. While the app is on
+// the screen it asks how the job is going; when it comes back it picks the result up. A notification says when it is done.
 async function find(text, img) {
   if (busy) return;
   if (!text && !img) { toast("Напишите, что ищете, или сфотографируйте"); return; }
   busy = { start: Date.now(), q: text };
   render();
   try {
-    const r = await fetch("/api/find", { method: "POST", headers: { "Content-Type": "application/json", "X-Code": LS.get("code", "") }, body: JSON.stringify({ q: text, img: img || undefined, mode }) });
+    const r = await fetch("/api/find", { method: "POST", headers: { "Content-Type": "application/json", "X-Code": LS.get("code", "") },
+      body: JSON.stringify({ q: text, img: img || undefined, mode, sub: LS.get("sub", null) || undefined }) });
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) { busy = null; LS.set("code", ""); status.code = true; askCode(); return; }
     if (j.noKey) { status.ai = false; LS.set("status", status); throw new Error("nokey"); }
-    spend(j.cost);
-    if (j.noMoney) { const b = LS.get("bal", null); if (b) { b.spent = b.amount; LS.set("bal", b); } }
-    if (!r.ok) throw new Error(j.error || "Ошибка " + r.status);
-    res = { ...j, q: text, at: Date.now(), photo: !!img };
+    if (!r.ok || !j.job) throw new Error(j.error || "Ошибка " + r.status);
+    LS.set("job", { id: j.job, q: text, photo: !!img, mode, at: Date.now(), wish: wishCheck });
+    wishCheck = null; photo = null;
+    busy = { start: Date.now(), q: text, job: j.job };
+    render();
+    poll();
+  } catch (e) {
+    busy = null; wishCheck = null;
+    res = e.message === "nokey" ? null : { error: navigator.onLine ? String(e.message) : "Нет интернета", q: text };
+    render();
+  }
+}
+
+// ask the server about the job: every 4 s while the app is on the screen
+async function poll() {
+  clearTimeout(poll.t);
+  const job = LS.get("job", null);
+  if (!job) { if (busy && busy.job) { busy = null; render(); } return; }
+  if (!busy) { busy = { start: job.at, q: job.q, job: job.id }; render(); }
+  if (document.visibilityState !== "visible") return;
+  let j;
+  try { const r = await fetch("/api/job/" + job.id, { cache: "no-store" }); j = await r.json(); } catch (e) { poll.t = setTimeout(poll, 8000); return; }
+  if (LS.get("job", null)?.id !== job.id) return;          // picked up meanwhile
+  if (j.status === "run") { poll.t = setTimeout(poll, 4000); return; }
+  LS.set("job", null);
+  busy = null;
+  const was = mode; mode = job.mode || mode; spend(j.cost); mode = was;
+  if (j.noMoney) { const b = LS.get("bal", null); if (b) { b.spent = b.amount; LS.set("bal", b); } }
+  if (j.status === "done" && j.result) {
+    res = { ...j.result, q: job.q, at: Date.now(), photo: job.photo };
     if (j.cost) setTimeout(() => toast(`Поиск стоил ≈ ${usd(j.cost)}`), 400);
     LS.set("last", res);
-    const h = LS.get("hist", []).filter((x) => x.q !== text || x.product !== res.product);
+    const h = LS.get("hist", []).filter((x) => x.q !== job.q || x.product !== res.product);
     LS.set("hist", [res, ...h].slice(0, 25));
-    if (wishCheck) updateWish(wishCheck, res);
-  } catch (e) {
-    res = e.message === "nokey" ? null : { error: navigator.onLine ? String(e.message) : "Нет интернета", q: text };
-  }
-  busy = null; wishCheck = null;
+    if (job.wish) updateWish(job.wish, res);
+  } else res = { error: j.error || "Поиск не получился", q: job.q };
   tab = "find";
   render();
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll(); });
+window.forgetJob = () => { if (!confirm("Не ждать этот поиск? (Он всё равно досчитается и будет оплачен.)")) return; LS.set("job", null); busy = null; render(); };
+
+// notifications: only from the app on the Home screen (iOS 16.4+), asked for by a tap
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && status.vapid;
+window.enablePush = async () => {
+  try {
+    if (await Notification.requestPermission() !== "granted") { toast("Уведомления не разрешены — можно включить в Настройках iPhone"); render(); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob(status.vapid.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((status.vapid.length + 3) % 4)), (c) => c.charCodeAt(0));
+    const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+    LS.set("sub", sub.toJSON());
+    toast("🔔 Уведомления включены — для следующих поисков");
+  } catch (e) { toast("Не получилось включить уведомления"); }
+  render();
+};
+function pushHint() {
+  if (LS.get("sub", null)) return `<div class="small muted" style="margin-top:6px">🔔 Пришлю уведомление, когда найду — приложение можно закрыть.</div>`;
+  if (!canPush()) return navigator.standalone === false || !window.matchMedia("(display-mode: standalone)").matches
+    ? `<div class="small muted" style="margin-top:6px">Приложение можно закрыть — результат будет ждать здесь. Чтобы приходило уведомление, добавьте приложение на экран «Домой».</div>`
+    : `<div class="small muted" style="margin-top:6px">Приложение можно закрыть — результат будет ждать здесь.</div>`;
+  if (Notification.permission === "denied") return `<div class="small muted" style="margin-top:6px">Приложение можно закрыть — результат будет ждать здесь. (Уведомления выключены в Настройках iPhone.)</div>`;
+  return `<button class="btn ghost" onclick="enablePush()">🔔 Сообщать, когда найдено</button><div class="small muted" style="margin-top:6px">Приложение можно закрыть — результат будет ждать здесь.</div>`;
 }
 
 window.go = () => { q = $("#q").value.trim(); find(q, photo); };
@@ -159,7 +209,8 @@ function renderFind() {
   if (busy) {
     const s = Math.round((Date.now() - busy.start) / 1000);
     html += `<div class="card wait"><div class="spin"></div><b>${WAIT[Math.min(WAIT.length - 1, Math.floor(s / 15))]}</b>
-      <div class="small muted" style="margin-top:6px">${s} с · обычно 1–3 минуты: проверяю все сайты и доставку.<br>Не закрывайте приложение.</div></div>`;
+      <div class="small muted" style="margin-top:6px">${s} с · обычно 1–3 минуты: проверяю все сайты и доставку.</div>
+      ${pushHint()}${busy.job ? `<button class="mini" style="margin-top:10px" onclick="forgetJob()">Не ждать</button>` : ""}</div>`;
     clearTimeout(renderFind.t); renderFind.t = setTimeout(() => { if (busy && tab === "find") renderFind(); }, 1000);
   } else if (res && res.error) {
     html += `<div class="card"><b class="neg">Не получилось</b><div class="small muted" style="margin-top:4px">${esc(res.error)}</div>
@@ -292,5 +343,24 @@ fetch("/api/status").then((r) => r.json()).then((s) => {
   status = s; LS.set("status", s);
   if (s.code && !LS.get("code", "")) askCode(); else render();
 }).catch(() => {});
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// Updates arrive by themselves: each deploy gives sw.js a new version; when the app comes back on the screen (and every few
+// minutes) it asks for sw.js, the new one takes over and the page reloads. A search in progress is not lost — it is on the server.
+if ("serviceWorker" in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;   // the very first install is not an update
+  navigator.serviceWorker.register("sw.js").then((reg) => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+    setInterval(check, 5 * 60 * 1000);
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController) return;
+    try { sessionStorage.setItem("updated", "1"); } catch (e) {}
+    location.reload();
+  });
+  // a notification tapped while the app is open
+  navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.job) poll(); });
+}
+try { if (sessionStorage.getItem("updated")) { sessionStorage.removeItem("updated"); setTimeout(() => toast("Обновлено ✓"), 400); } } catch (e) {}
+if (location.search) history.replaceState(null, "", "/");
 render();
+poll();

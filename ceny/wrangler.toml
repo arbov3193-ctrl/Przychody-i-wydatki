@@ -9,3 +9,12 @@ workers_dev = true
 [assets]
 directory = "./public"
 binding = "ASSETS"
+
+# one Durable Object per search job: the search runs in its alarm, so the phone may be closed meanwhile
+[[durable_objects.bindings]]
+name = "JOB"
+class_name = "Job"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Job"]

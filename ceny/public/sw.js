@@ -8,3 +8,18 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin || url.pathname.startsWith("/api/") || e.request.method !== "GET") return;
   e.respondWith(fetch(e.request).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request).then((r) => r || caches.match("/index.html"))));
 });
+
+// «🛒 Цены найдены» — the search finished on the server; tapping opens the app, which picks the result up
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) {}
+  e.waitUntil(self.registration.showNotification(d.title || "Где дешевле", { body: d.body || "", tag: d.job || "ceny", icon: "/icon-192.png", badge: "/icon-192.png", data: { url: d.url || "/", job: d.job || "" } }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const d = e.notification.data || {};
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
+    for (const c of cs) { c.postMessage({ job: d.job }); return c.focus(); }
+    return self.clients.openWindow(d.url || "/");
+  }));
+});
