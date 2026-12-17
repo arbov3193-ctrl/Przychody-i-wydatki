@@ -264,18 +264,20 @@ function resultHtml(r, partial) {
       <div class="small">${esc(best.shop)} · товар ${fmt(best.price)} + ${shipText(best)}${best.days ? ` · 🚚 ${esc(best.days)}` : ""}</div>
       ${max > best.total ? `<div class="small pos" style="margin-top:4px">Экономия до ${fmt(max - best.total)} по сравнению с самым дорогим</div>` : ""}
       ${used ? `<div class="small warn" style="margin-top:4px">Б/у дешевле: ${fmt(used.total)} на ${esc(used.shop)}</div>` : ""}
-      ${best.listing ? `<div class="small warn" style="margin-top:6px">Ссылки на само предложение нет — откроется поиск, там цена может отличаться</div>` : best.sure ? `<div class="small pos" style="margin-top:4px">✓ Цена проверена на странице предложения</div>` : ""}
-      <a class="btn" href="${esc(safeUrl(best.url))}" target="_blank" rel="noopener">${best.listing ? "Открыть поиск" : "Открыть предложение"} · ${esc(best.shop)} ↗</a>
+      ${best.agg ? `<div class="small warn" style="margin-top:6px">Магазин не найден — откроется сайт сравнения цен, там цена может отличаться</div>`
+        : best.listing ? `<div class="small warn" style="margin-top:6px">Ссылки на само предложение нет — откроется поиск, там цена может отличаться</div>` : best.sure ? `<div class="small pos" style="margin-top:4px">✓ Цена проверена на странице предложения</div>` : ""}
+      <a class="btn" href="${esc(safeUrl(best.url))}" target="_blank" rel="noopener">${best.agg ? "Открыть сравнение цен" : best.listing ? "Открыть поиск" : "Открыть предложение"} · ${esc(best.shop)} ↗</a>
       ${partial ? "" : `<button class="btn ghost" onclick="saveWish()">⭐ В «Хочу купить» — следить за ценой</button>`}</div>
     ${r.incomplete ? `<div class="small warn" style="margin-top:8px">Поиск прервался — показаны цены, которые успел найти.</div>` : ""}
     <h2>${partial ? "Найдено пока" : "Все магазины"} · ${shops}</h2>
     <div class="chips"><button class="${sortBy === "total" ? "on" : ""}" onclick="setSort('total')">Итого с доставкой</button><button class="${sortBy === "price" ? "on" : ""}" onclick="setSort('price')">Цена товара</button></div>
     <div class="card">${list.map((o) => `<a class="offer" href="${esc(safeUrl(o.url))}" target="_blank" rel="noopener">
-      <div class="sp"><div class="n">${esc(o.shop)}${o === best ? `<span class="tag g">дешевле всего</span>` : ""}${o.used ? `<span class="tag y">б/у</span>` : ""}${o.listing ? `<span class="tag y">🔍 поиск</span>` : o.sure ? `<span class="tag g">✓ цена проверена</span>` : ""}</div>
+      <div class="sp"><div class="n">${esc(o.shop)}${o === best ? `<span class="tag g">дешевле всего</span>` : ""}${o.used ? `<span class="tag y">б/у</span>` : ""}${o.agg ? `<span class="tag y">📊 сравнение цен</span>` : o.listing ? `<span class="tag y">🔍 поиск</span>` : o.sure ? `<span class="tag g">✓ цена проверена</span>` : ""}</div>
         <div class="t">${esc(o.title)}</div>
         <div class="small">${fmt(o.price)} · ${shipText(o)}</div>
         <div class="small muted">${o.days ? "🚚 " + esc(o.days) : "🚚 срок не указан"}${o.note ? " · " + esc(o.note) : ""}</div>
-        ${o.listing ? `<div class="small warn">Ссылка на поиск, а не на само предложение — там цена может быть другой</div>` : ""}</div>
+        ${o.agg ? `<div class="small warn">Это сайт сравнения цен, а не магазин — цена в его списке может быть устаревшей</div>`
+          : o.listing ? `<div class="small warn">Ссылка на поиск, а не на само предложение — там цена может быть другой</div>` : ""}</div>
       <div class="r"><div class="tot">${fmt(o.total)}</div><div class="small muted">итого</div>${o.total > best.total ? `<div class="small neg">+${fmt(o.total - best.total)}</div>` : ""}<div class="small muted" style="margin-top:4px">↗</div></div></a>`).join("")}</div>
     ${r.tips && r.tips.length ? `<h2>💡 Как сэкономить</h2><div class="card small">${r.tips.map((t) => `<div style="margin:4px 0">• ${esc(t)}</div>`).join("")}</div>` : ""}
     ${partial ? "" : `<div class="small muted" style="margin-top:8px">${r.cost ? `Поиск стоил ≈ ${usd(r.cost)}. ` : ""}Найдено ${new Date(r.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Цены и доставка — как на сайтах при поиске; перед покупкой проверьте на сайте.</div>`}`;

@@ -18,7 +18,9 @@ const SYSTEM = `Ты помощник по покупкам для семьи в
    Decathlon, Zalando, AliExpress, Temu, OLX (б/у) и другие — что подходит товару. Сравнивай цены на агрегаторе Ceneo.
 3. Бери только предложения, которые видел в результатах поиска, с реальной ссылкой и ценой. Не выдумывай ссылки и цены.
    ССЫЛКА — ТОЛЬКО НА КОНКРЕТНОЕ ПРЕДЛОЖЕНИЕ: страницу этого товара у этого продавца (allegro.pl/oferta/…, страница товара
-   в магазине, ceneo.pl/<номер> — карточка товара). НЕ давай ссылки на поиск, листинг, категорию (allegro.pl/listing,
+   в магазине). Ceneo, Skąpiec, Google Покупки и другие сайты сравнения цен — НЕ магазины: по ним узнавай, в каких магазинах
+   есть товар, но в список клади сами магазины (shop — название магазина, url — его страница товара). Цена «od …» на
+   сайте сравнения и в сниппетах часто устаревшая — не бери её. Если магазин неизвестен — не добавляй такое предложение. НЕ давай ссылки на поиск, листинг, категорию (allegro.pl/listing,
    ?string=, /szukaj, /search, /kategoria): человек откроет список, а твоей цены там не будет. Цена из сниппета листинга
    часто устаревшая — если видел предложение только в листинге, найди его страницу (поиском по названию и продавцу) и открой её.
    price_checked = true, только если цена видна на самой странице предложения (открыл её или она в результатах поиска именно этой страницы).
@@ -170,6 +172,8 @@ function hostOf(u) {
 
 // The model's report, checked: strings cut, prices real numbers, links only http(s). A link to a site that never came up
 // in the search results becomes a Google search for that title on that site, so a made-up page cannot be opened.
+// price comparison sites: not shops — their «from» price is often out of date and the offer is somewhere else
+const AGG = /(^|\.)(ceneo\.pl|skapiec\.pl|idealo\.\w+|nokaut\.pl|okazje\.info|pricespy\.\w+|pricerunner\.\w+|kelkoo\.\w+|shopping\.google\.\w+)$/i;
 // a link to a search, listing or category page, not to the offer itself: the price on it is not the one shown
 const LISTING = /allegro\.pl\/(listing|kategoria|uzytkownik)|[?&](string|q|query|k|search|szukaj|search_key|_nkw)=|\/(szukaj|search|wyszukiwanie|listing|s)(\/|\?|$)|;szukaj-|\/w\/wholesale-|search_result/i;
 export function clean(o, seenHosts) {
@@ -186,7 +190,9 @@ export function clean(o, seenHosts) {
     const ship = Number.isFinite(dc) && dc >= 0 && dc < 10000 ? r2(dc) : null;    // null — unknown
     return { shop: str(x.shop, 60) || h, title: str(x.title, 160), price: p, ship, total: ship === null ? p : r2(p + ship),
       days: str(x.delivery_time, 80), url, note: str(x.note, 160), used: !!x.used, checked: known,
-      listing: !known || LISTING.test(url), sure: known && !LISTING.test(url) && x.price_checked === true };
+      agg: AGG.test(h) || /google\.\w+\/shopping|[?&]tbm=shop/.test(url),
+      listing: !known || LISTING.test(url) || AGG.test(h) || /google\.\w+\/shopping|[?&]tbm=shop/.test(url),
+      sure: known && !LISTING.test(url) && !AGG.test(h) && x.price_checked === true };
   }).filter(Boolean).filter((x) => x.price)
     // the cheapest with delivery first; an offer whose delivery is unknown goes after the known ones of the same total
     .sort((a, b) => a.total - b.total || (a.ship === null) - (b.ship === null)).slice(0, 30);
