@@ -78,7 +78,9 @@ export async function findOffers(env, { q, img, mode }) {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const content = [];
   if (img) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } });
-  content.push({ type: "text", text: q ? `Найди, где дешевле: ${q}` : "Что на фото? Найди, где это купить дешевле." });
+  content.push({ type: "text", text: img
+    ? `Что на фото? Определи товар по самому изображению (форма, бренд, модель, цвет) и найди, где он дешевле.${q ? ` Подсказка от пользователя: ${q}` : ""}`
+    : `Найди, где дешевле: ${q}` });
   const messages = [{ role: "user", content }];
   const seenHosts = new Set();
   let asked = false;
