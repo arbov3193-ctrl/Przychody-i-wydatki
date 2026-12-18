@@ -31,11 +31,10 @@ const REPORT = { name: "report", description: "Сообщить результа
 
 const PRICE_IN = 4, PRICE_OUT = 20, SEARCH = 10 / 1000;   // $ per million tokens; $ per web search
 
-export async function guess(env, { name, img }) {
+export async function guess(env, { name, imgs }) {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-  const content = [];
-  if (img) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: img } });
-  content.push({ type: "text", text: name ? `Название: ${name}` : "Что это за лекарство?" });
+  const content = (imgs || []).map((data) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } }));
+  content.push({ type: "text", text: (content.length > 1 ? `Фото одной упаковки с разных сторон (${content.length}). ` : "") + (name ? `Название: ${name}` : "Что это за лекарство?") });
   const messages = [{ role: "user", content }];
   const tools = [
     { type: "web_search_20260318", name: "web_search", max_uses: 3, user_location: { type: "approximate", country: "PL", timezone: "Europe/Warsaw" } },

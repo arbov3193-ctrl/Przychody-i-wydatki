@@ -84,7 +84,22 @@ function fillPhotos() {
     if (u) img.src = u;
   });
 }
-const thumb = (m, big) => m.photo ? `<img class="${big ? "phbig" : "ph"}" data-ph="${m.id}" ${big ? "" : 'data-thumb="1"'} data-v="${m.photo}" alt="">` : `<div class="ph noph">${FORMS[m.form][0]}</div>`;
+const photosOf = (m) => m.photos || (m.photo ? [{ id: "p0", at: m.photo }] : []);
+const pimg = (m, p, cls, big) => `<img class="${cls}" data-ph="${m.id}/${p.id}" ${big ? "" : 'data-thumb="1"'} data-v="${p.at}" alt="">`;
+const thumb = (m) => { const p = photosOf(m)[0]; return p ? pimg(m, p, "ph") : `<div class="ph noph">${FORMS[m.form][0]}</div>`; };
+// several photos: a strip to swipe; a tap opens the photo on the whole screen
+function gallery(m) {
+  const ps = photosOf(m);
+  if (!ps.length) return "";
+  return `<div class="gal">${ps.map((p) => `<div class="gi" onclick="viewPhoto(this)">${pimg(m, p, "phbig", true)}</div>`).join("")}</div>${ps.length > 1 ? `<div class="small muted" style="text-align:center;margin-top:4px">${ps.length} фото · листайте ←→</div>` : ""}`;
+}
+window.viewPhoto = (el) => {
+  const img = el.querySelector("img");
+  if (!img || !img.src) return;
+  const v = document.createElement("div");
+  v.id = "viewer"; v.innerHTML = `<img src="${img.src}" alt="">`; v.onclick = () => v.remove();
+  document.body.appendChild(v);
+};
 
 // ------------------------------------------------------------------ screens
 
@@ -181,7 +196,7 @@ window.openMed = (id) => {
   const log = (S.log || []).filter((e) => e.med === id).slice(0, 8);
   const ceny = location.origin.replace("://apteka.", "://ceny.");
   openSheet(`<div class="row"><b class="sp" style="font-size:20px">${esc(m.name)}</b><button class="mini" onclick="closeSheet()">✕</button></div>
-    ${m.photo ? `<div class="phwrap" onclick="this.classList.toggle('zoom')">${thumb(m, true)}</div>` : ""}
+    ${gallery(m)}
     <div class="card ${st.cls}"><div class="st"><b>${st.text}</b></div>
       <div class="small muted" style="margin-top:4px">${m.expiry ? `на упаковке: до ${dmy(m.expiry)}` : "срок на упаковке не указан"}${m.afterDays ? ` · после вскрытия ${m.afterDays} дн.` : ""}</div>
       <div class="small" style="margin-top:4px">${m.opened ? `Открыто ${dmy(m.opened)}` : `Ещё не открыто <button class="mini" onclick="openToday('${m.id}')">Открыл сегодня</button>`}</div></div>
@@ -220,17 +235,17 @@ window.openForm = (id) => {
   const m = id && S.meds.find((x) => x.id === id);
   F = m ? { ...m, times: [...(m.times || [])], expiry: m.expiry ? m.expiry.slice(0, 7) : "" }
     : { name: "", who: who || "", form: "tab", dose: "", opened: "", afterDays: 0, expiry: "", qty: "", unit: "", perDose: 1, lowAt: "", interval: 0, times: [], until: "", place: "", note: "" };
-  F.newPhoto = null;
+  F.newPhotos = []; F.delPhotos = [];
   drawForm();
 };
 function drawForm() {
   const f = F, hint = AFTER_HINT[f.form];
   const people = [...new Set([...(S.members || []), ...S.meds.map((m) => m.who).filter(Boolean)])];
   openSheet(`<div class="row"><b class="sp" style="font-size:20px">${f.id ? "Изменить" : "Новое лекарство"}</b><button class="mini" onclick="closeSheet()">✕</button></div>
-    <button class="btn ghost" onclick="$('#photo').click()">${f.newPhoto ? `<img class="ph" src="${f.newPhoto.thumb}"> Фото выбрано ✓ (заменить)` : f.photo ? "📷 Заменить фото" : S.ai ? "📷 Фото упаковки — ✨ сам прочитаю срок" : "📷 Фото упаковки"}</button>
+    ${formPhotos(f)}
     <label>Название</label><div class="row"><input id="fName" value="${esc(f.name)}" placeholder="Нурофен для детей 100 мг/5 мл" oninput="F.name=this.value" onchange="autoGuess()" style="flex:1">
       ${S.ai ? `<button class="mini ai" onclick="guessNow()" ${f.guessing ? "disabled" : ""}>${f.guessing ? "…" : "✨"}</button>` : ""}</div>
-    ${f.guessing ? `<div class="small muted" style="margin-top:6px">✨ Ищу инструкцию в интернете${f.newPhoto ? " и читаю дату с фото" : ""}… (10–30 с, можно заполнять дальше)</div>` : ""}
+    ${f.guessing ? `<div class="small muted" style="margin-top:6px">✨ Ищу инструкцию в интернете${f.newPhotos.length ? " и читаю дату с фото" : ""}… (10–30 с, можно заполнять дальше)</div>` : ""}
     ${f.hint ? `<div class="hint small">${f.hint}</div>` : ""}
     <label>Для кого</label><div class="chips"><button class="${!f.who ? "on" : ""}" onclick="F.who='';drawForm()">Для всех</button>${people.map((p) => `<button class="${f.who === p ? "on" : ""}" onclick="F.who='${esc(p)}';drawForm()">${esc(p)}</button>`).join("")}<button onclick="newWho()">＋</button></div>
     <label>Форма</label><div class="chips">${Object.entries(FORMS).map(([k, v]) => `<button class="${f.form === k ? "on" : ""}" onclick="F.form='${k}';F.formSet=1;drawForm()">${v[0]} ${v[1]}</button>`).join("")}</div>
@@ -256,24 +271,38 @@ function drawForm() {
     <button class="btn" onclick="submitForm()">Сохранить</button>`, true);
 }
 
+// up to 5 photos: those already saved (✕ — removed on «Сохранить») and the new ones
+function formPhotos(f) {
+  const old = photosOf(f).filter((p) => !f.delPhotos.includes(p.id));
+  const n = old.length + f.newPhotos.length;
+  const tiles = old.map((p) => `<div class="pt">${pimg(f, p, "ph")}<button onclick="F.delPhotos.push('${p.id}');drawForm()">✕</button></div>`)
+    .concat(f.newPhotos.map((p, i) => `<div class="pt"><img class="ph" src="${p.thumb}" alt=""><button onclick="F.newPhotos.splice(${i},1);drawForm()">✕</button></div>`));
+  const add = n < 5 ? `<button class="btn ghost" onclick="$('#photo').click()">${!n ? (S.ai ? "📷 Фото упаковки — ✨ сам прочитаю срок" : "📷 Фото упаковки") : `📷 Ещё фото (${n} из 5)`}</button>` : `<div class="small muted">5 из 5 фото</div>`;
+  return (tiles.length ? `<div class="pts">${tiles.join("")}</div>` : "") + add +
+    (n === 1 && !f.id ? `<div class="small muted" style="margin-top:6px">Снимите и сторону с датой (EXP / «Годен до»), и вкладыш — до 5 фото.</div>` : "");
+}
+
 // ✨ Claude fills what is still empty: the name (from the photo), the form, the date on the pack (only if it is on the photo),
 // days after opening. What the user has set by hand is not touched.
 let guessedFor = "";
-window.autoGuess = () => { if (F && S.ai && (F.name.trim().length >= 3 || F.newPhoto) && !F.id) guessNow(true); };
+window.autoGuess = () => { if (F && S.ai && (F.name.trim().length >= 3 || F.newPhotos.length) && !F.id) guessNow(true); };
 window.guessNow = async (auto) => {
   if (!F || F.guessing) return;
-  const name = F.name.trim(), img = F.newPhoto ? F.newPhoto.img : "";
+  const name = F.name.trim(), imgs = F.newPhotos.map((p) => p.img), img = imgs.length;
   if (!name && !img) { toast("Впишите название или сфотографируйте упаковку"); return; }
-  const key = name + "|" + img.length;
+  const key = name + "|" + imgs.map((x) => x.length).join(",");
   if (auto && key === guessedFor) return;
   guessedFor = key;
   const f = F; f.guessing = true; drawForm();
   let done; f.pending = new Promise((r) => (done = r));
   try {
-    const g = await api("/guess", { name, img });
+    const g = await api("/guess", { name, imgs });
     if (F !== f) return;                                      // the form was closed meanwhile
     const got = [];
-    if (g.name && !f.name.trim()) { f.name = g.name; got.push("название"); }
+    if (g.name && !f.name.trim()) {
+      f.name = g.name; got.push("название");
+      if (guessedFor === key) guessedFor = f.name.trim() + "|" + imgs.map((x) => x.length).join(",");   // its own name: not asked again
+    }
     if (g.form && !f.formSet && g.form !== f.form) { f.form = g.form; got.push("форма"); }
     if (g.expiry && !f.expiry) { f.expiry = g.expiry; got.push("срок с упаковки"); }
     if (g.afterDays && !f.afterSet) { f.afterDays = g.afterDays; got.push("после вскрытия " + g.afterDays + " дней"); }
@@ -283,7 +312,7 @@ window.guessNow = async (auto) => {
       `<span class="muted">Проверьте по вкладышу.${g.cost ? ` · $${g.cost.toFixed(3)}` : ""}</span>`].filter(Boolean).join("<br>");
   } catch (e) { if (F === f) f.hint = "✨ " + esc(navigator.onLine ? e.message : "Нужен интернет"); }
   f.guessing = false; done();
-  if (F === f && !f.saving) drawForm();
+  if (F === f && !f.saving) { drawForm(); autoGuess(); }   // photos added meanwhile: look at them too
 };
 const lastDay = (ym) => { const [y, m] = ym.split("-").map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`; };
 window.today = today;
@@ -296,21 +325,33 @@ window.submitForm = async () => {
   if (f.guessing) await f.pending;   // what Claude finds goes in too
   if (!f.name.trim()) { f.saving = false; drawForm(); toast("Впишите название"); return; }
   try {
-    const med = await saveMed({ ...f, expiry: f.expiry || "", qty: f.qty === "" ? null : f.qty });
-    if (f.newPhoto) {
-      const r = await api("/photo/" + med.id, f.newPhoto);
-      S.meds = S.meds.map((x) => (x.id === med.id ? r.med : x)); LS.set("cache", S); render();
+    const { newPhotos, delPhotos, hint, pending, ...data } = f;
+    let med = await saveMed({ ...data, expiry: f.expiry || "", qty: f.qty === "" ? null : f.qty });
+    f.id = med.id;                                  // a retry after a failed photo does not make a second medicine
+    while (f.delPhotos.length) { med = (await api(`/photo/${med.id}/${f.delPhotos[0]}`, { delete: true })).med; f.delPhotos.shift(); }
+    while (f.newPhotos.length) {
+      if (btn) btn.textContent = `Загружаю фото… (${f.newPhotos.length})`;
+      med = (await api("/photo/" + med.id, { img: f.newPhotos[0].img, thumb: f.newPhotos[0].thumb })).med; f.newPhotos.shift();
     }
+    S.meds = S.meds.map((x) => (x.id === med.id ? med : x)); LS.set("cache", S); render();
     closeSheet();
     toast(`Сохранено — ${state(med).text}`);
   } catch (e) { toast(navigator.onLine ? String(e.message) : "Нужен интернет"); f.saving = false; if (btn) { btn.disabled = false; btn.textContent = "Сохранить"; } }
 };
+// several can be picked at once from the gallery; the camera gives one at a time
+let photoTimer = 0;
 $("#photo").addEventListener("change", async (e) => {
-  const file = e.target.files[0]; e.target.value = "";
-  if (!file || !F) return;
-  try { F.newPhoto = { img: await shrink(file, 1400, 0.75), thumb: await shrink(file, 240, 0.65) }; } catch (x) { toast("Не получилось открыть фото"); }
+  const files = [...e.target.files]; e.target.value = "";
+  if (!files.length || !F) return;
+  const f = F;
+  for (const file of files) {
+    if (photosOf(f).filter((p) => !f.delPhotos.includes(p.id)).length + f.newPhotos.length >= 5) { toast("Не больше 5 фото"); break; }
+    try { f.newPhotos.push({ img: await shrink(file, 1400, 0.75), thumb: await shrink(file, 240, 0.65) }); } catch (x) { toast("Не получилось открыть фото"); }
+  }
+  if (F !== f) return;
   drawForm();
-  autoGuess();
+  // wait a moment: the next photo may follow, then ✨ looks at all of them in one go
+  clearTimeout(photoTimer); photoTimer = setTimeout(autoGuess, 2500);
 });
 function shrink(file, max, q) {
   return new Promise((ok, no) => {

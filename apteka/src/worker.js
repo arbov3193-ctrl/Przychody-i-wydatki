@@ -7,14 +7,15 @@
 //   GET  /api/b/<id>/state      (X-Key)                       → {meds, log, members, vapid}
 //   POST /api/b/<id>/med        (X-Key) {med}                 a medicine, new or changed → {med}
 //   POST /api/b/<id>/med/<mId>  (X-Key) {delete: true}
-//   POST /api/b/<id>/photo/<mId> (X-Key) {img, thumb}         base64 JPEG made small on the phone
-//   GET  /api/b/<id>/photo/<mId> (X-Key) [?thumb=1]           → image/jpeg
+//   POST /api/b/<id>/photo/<mId> (X-Key) {img, thumb}         one more photo (up to 5), base64 JPEG made small on the phone
+//   GET  /api/b/<id>/photo/<mId>/<pId> (X-Key) [?thumb=1]     → image/jpeg
+//   POST /api/b/<id>/photo/<mId>/<pId> (X-Key) {delete: true}
 //   POST /api/b/<id>/take/<mId> (X-Key) {who}                 «Принял»: into the log, the count goes down → {entry, med}
 //   POST /api/b/<id>/untake/<lId> (X-Key)                     a mistaken «Принял» taken back
 //   POST /api/b/<id>/member     (X-Key) {who}
 //   POST /api/b/<id>/push       (X-Key) {sub, who}            this phone gets notifications
 //   POST /api/b/<id>/push/test  (X-Key) {endpoint}
-//   POST /api/b/<id>/guess      (X-Key) {name, img}            «✨ Заполнить»: Claude по названию/фото (secret ANTHROPIC_API_KEY)
+//   POST /api/b/<id>/guess      (X-Key) {name, imgs}            «✨ Заполнить»: Claude по названию/фото (secret ANTHROPIC_API_KEY)
 import { DurableObject } from "cloudflare:workers";
 import { newVapid, webPush } from "./push.js";
 import { guess } from "./guess.js";
@@ -63,7 +64,8 @@ export class Box extends DurableObject {
     if (request.headers.get("X-Key") !== (await s.get("key"))) return json({ error: "key" }, 403);
     const origin = request.headers.get("X-Origin");
     if (/^https:\/\//.test(origin || "")) await s.put("origin", origin);
-    let meds = (await s.get("meds")) || [];
+    // a medicine had one photo before (med.photo, keys img:<mId>); now a list med.photos — the old one becomes «p0»
+    let meds = ((await s.get("meds")) || []).map((m) => (m.photos ? m : { ...m, photos: m.photo ? [{ id: "p0", at: m.photo }] : [] }));
 
     if (url.pathname === "/state") {
       return json({ meds, log: ((await s.get("log")) || []).slice(0, 300), members: (await s.get("members")) || [], vapid: (await vapidOf(s)).pub, ai: !!this.env.ANTHROPIC_API_KEY });
@@ -81,24 +83,33 @@ export class Box extends DurableObject {
     const md = url.pathname.match(/^\/med\/([a-z0-9]{8})$/);
     if (md && body.delete) {
       await s.put("meds", meds.filter((x) => x.id !== md[1]));
-      await s.delete([`img:${md[1]}`, `thm:${md[1]}`]);
+      const gone = meds.find((x) => x.id === md[1]);
+      await s.delete((gone ? gone.photos : []).flatMap((p) => [pkey("img", md[1], p.id), pkey("thm", md[1], p.id)]).concat([`img:${md[1]}`, `thm:${md[1]}`]));
       await schedule(s);
       return json({ ok: true });
     }
-    const ph = url.pathname.match(/^\/photo\/([a-z0-9]{8})$/);
+    const ph = url.pathname.match(/^\/photo\/([a-z0-9]{8})(?:\/([a-z0-9]{2,6}))?$/);
     if (ph) {
       const med = meds.find((x) => x.id === ph[1]);
       if (!med) return json({ error: "no med" }, 404);
+      const pid = ph[2] || (med.photos[0] && med.photos[0].id);
       if (request.method === "GET") {
-        const bytes = await s.get(`${url.searchParams.get("thumb") ? "thm" : "img"}:${med.id}`);
+        const bytes = pid && (await s.get(pkey(url.searchParams.get("thumb") ? "thm" : "img", med.id, pid)));
         return bytes ? new Response(bytes, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000" } }) : json({ error: "no photo" }, 404);
       }
-      if (body.delete) { await s.delete([`img:${med.id}`, `thm:${med.id}`]); med.photo = 0; await s.put("meds", meds); return json({ ok: true, med }); }
-      const img = b64(body.img), thumb = b64(body.thumb);
-      if (!img || img.byteLength > 1900000 || !thumb || thumb.byteLength > 200000) return json({ error: "Фото слишком большое" }, 400);
-      await s.put(`img:${med.id}`, img);
-      await s.put(`thm:${med.id}`, thumb);
-      med.photo = Date.now();   // also busts the phone's image cache
+      if (body.delete) {
+        if (pid) await s.delete([pkey("img", med.id, pid), pkey("thm", med.id, pid)]);
+        med.photos = med.photos.filter((p) => p.id !== pid);
+      } else {
+        if (med.photos.length >= 5) return json({ error: "Не больше 5 фото" }, 400);
+        const img = b64(body.img), thumb = b64(body.thumb);
+        if (!img || img.byteLength > 1900000 || !thumb || thumb.byteLength > 200000) return json({ error: "Фото слишком большое" }, 400);
+        const p = { id: rand(6), at: Date.now() };
+        await s.put(pkey("img", med.id, p.id), img);
+        await s.put(pkey("thm", med.id, p.id), thumb);
+        med.photos.push(p);
+      }
+      med.photo = med.photos.length ? med.photos[0].at : 0;
       await s.put("meds", meds);
       return json({ ok: true, med });
     }
@@ -129,9 +140,9 @@ export class Box extends DurableObject {
     }
     if (url.pathname === "/guess") {
       if (!this.env.ANTHROPIC_API_KEY) return json({ error: "Нет ключа Anthropic" }, 400);
-      const img = String(body.img || "").replace(/^data:[^,]*,/, "");
-      if (img.length > 2600000) return json({ error: "Фото слишком большое" }, 400);
-      try { return json(await guess(this.env, { name: name(body.name).slice(0, 80), img })); }
+      const imgs = (Array.isArray(body.imgs) ? body.imgs : body.img ? [body.img] : []).slice(0, 5).map((x) => String(x || "").replace(/^data:[^,]*,/, "")).filter(Boolean);
+      if (imgs.some((x) => x.length > 2600000)) return json({ error: "Фото слишком большое" }, 400);
+      try { return json(await guess(this.env, { name: name(body.name).slice(0, 80), imgs })); }
       catch (e) {
         const msg = String(e.message || e);
         console.error("guess:", msg.slice(0, 300));
@@ -190,10 +201,12 @@ function cleanMed(v, old) {
     place: str(v.place, 60),
     note: str(v.note, 400),
     done: !!v.done,                              // used up or thrown away: kept in «Архив»
+    photos: old ? old.photos || [] : [],                 // [{id, at}] up to 5; changed only through /photo
     photo: old ? old.photo || 0 : 0,
     created: old ? old.created : Date.now(),
   };
 }
+const pkey = (kind, mid, pid) => (pid === "p0" ? `${kind}:${mid}` : `${kind}:${mid}:${pid}`);
 function lastDay(ym) { const [y, m] = ym.split("-").map(Number); return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`; }
 function addDays(iso, n) { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 // good until: the date on the pack, or opened + N days, whichever is first
