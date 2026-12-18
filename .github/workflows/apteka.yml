@@ -1,7 +1,8 @@
 name: Apteka
 
 # Deploys «Аптечка» (folder apteka/) — a separate web app for the family's medicines: https://apteka.<subdomain>.workers.dev
-# Needs only CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (the same as for the budget); no paid API.
+# Secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID (the same as for the budget); ANTHROPIC_API_KEY (the same as for
+# «Где дешевле») — «✨ Заполнить» by the name/photo; without it the app works, only without the auto-fill.
 on:
   push:
     branches: [main]
@@ -17,6 +18,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,8 +26,10 @@ jobs:
           node-version: 20
       - name: Deploy
         run: |
+          npm ci
           # every deploy gives the service worker a new version, so the phones pick the update up
           sed -i "s/const CACHE = \"[^\"]*\"/const CACHE = \"apteka-${GITHUB_SHA::8}\"/" public/sw.js
           npx --yes wrangler@3 deploy
+          if [ -n "$ANTHROPIC_API_KEY" ]; then printf '%s' "$ANTHROPIC_API_KEY" | npx --yes wrangler@3 secret put ANTHROPIC_API_KEY; fi
           sub=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty')
           echo "Аптечка: https://apteka.$sub.workers.dev" >> "$GITHUB_STEP_SUMMARY"

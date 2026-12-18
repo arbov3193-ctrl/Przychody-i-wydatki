@@ -227,18 +227,21 @@ function drawForm() {
   const f = F, hint = AFTER_HINT[f.form];
   const people = [...new Set([...(S.members || []), ...S.meds.map((m) => m.who).filter(Boolean)])];
   openSheet(`<div class="row"><b class="sp" style="font-size:20px">${f.id ? "Изменить" : "Новое лекарство"}</b><button class="mini" onclick="closeSheet()">✕</button></div>
-    <button class="btn ghost" onclick="$('#photo').click()">${f.newPhoto ? `<img class="ph" src="${f.newPhoto.thumb}"> Фото выбрано ✓ (заменить)` : f.photo ? "📷 Заменить фото" : "📷 Фото упаковки"}</button>
-    <label>Название</label><input id="fName" value="${esc(f.name)}" placeholder="Нурофен для детей 100 мг/5 мл" oninput="F.name=this.value">
+    <button class="btn ghost" onclick="$('#photo').click()">${f.newPhoto ? `<img class="ph" src="${f.newPhoto.thumb}"> Фото выбрано ✓ (заменить)` : f.photo ? "📷 Заменить фото" : S.ai ? "📷 Фото упаковки — ✨ сам прочитаю срок" : "📷 Фото упаковки"}</button>
+    <label>Название</label><div class="row"><input id="fName" value="${esc(f.name)}" placeholder="Нурофен для детей 100 мг/5 мл" oninput="F.name=this.value" onchange="autoGuess()" style="flex:1">
+      ${S.ai ? `<button class="mini ai" onclick="guessNow()" ${f.guessing ? "disabled" : ""}>${f.guessing ? "…" : "✨"}</button>` : ""}</div>
+    ${f.guessing ? `<div class="small muted" style="margin-top:6px">✨ Ищу инструкцию в интернете${f.newPhoto ? " и читаю дату с фото" : ""}… (10–30 с, можно заполнять дальше)</div>` : ""}
+    ${f.hint ? `<div class="hint small">${f.hint}</div>` : ""}
     <label>Для кого</label><div class="chips"><button class="${!f.who ? "on" : ""}" onclick="F.who='';drawForm()">Для всех</button>${people.map((p) => `<button class="${f.who === p ? "on" : ""}" onclick="F.who='${esc(p)}';drawForm()">${esc(p)}</button>`).join("")}<button onclick="newWho()">＋</button></div>
-    <label>Форма</label><div class="chips">${Object.entries(FORMS).map(([k, v]) => `<button class="${f.form === k ? "on" : ""}" onclick="F.form='${k}';drawForm()">${v[0]} ${v[1]}</button>`).join("")}</div>
+    <label>Форма</label><div class="chips">${Object.entries(FORMS).map(([k, v]) => `<button class="${f.form === k ? "on" : ""}" onclick="F.form='${k}';F.formSet=1;drawForm()">${v[0]} ${v[1]}</button>`).join("")}</div>
     <label>Доза и как принимать</label><input id="fDose" value="${esc(f.dose)}" placeholder="5 мл до 3 раз в день, после еды" oninput="F.dose=this.value">
-    <label>Срок годности на упаковке</label><input type="month" value="${esc(f.expiry)}" onchange="F.expiry=this.value">
+    <label>Срок годности на упаковке</label><input type="month" value="${esc(f.expiry)}" onchange="F.expiry=this.value;drawForm()">
     <label>Когда открыли</label><div class="chips"><button class="${!f.opened ? "on" : ""}" onclick="F.opened='';drawForm()">Ещё не открыто</button><button class="${f.opened === today() ? "on" : ""}" onclick="F.opened=today();drawForm()">Сегодня</button>
       <input type="date" class="chipin" value="${esc(f.opened)}" max="${today()}" onchange="F.opened=this.value;drawForm()"></div>
     <label>После вскрытия годно${hint ? ` <span class="muted">(для этой формы часто ${hint} дн. — смотрите вкладыш)</span>` : ""}</label>
-    <div class="chips">${[[0, "Как на упаковке"], [14, "14 дн."], [28, "28 дн."], [30, "1 мес."], [90, "3 мес."], [180, "6 мес."], [365, "1 год"]].map(([d, n]) => `<button class="${+f.afterDays === d ? "on" : ""} ${hint === d && +f.afterDays !== d ? "sug" : ""}" onclick="F.afterDays=${d};drawForm()">${n}</button>`).join("")}
-      <input type="number" class="chipin" style="width:90px" inputmode="numeric" placeholder="дней" value="${[0, 14, 28, 30, 90, 180, 365].includes(+f.afterDays) ? "" : esc(f.afterDays)}" onchange="F.afterDays=+this.value||0;drawForm()"></div>
-    ${goodUntil({ ...f, expiry: f.expiry ? f.expiry + "-28" : "" }) ? `<div class="small ${state({ ...f, expiry: f.expiry ? lastDay(f.expiry) : "" }).cls === "ok" ? "pos" : "warn"}" style="margin-top:6px">→ ${state({ ...f, expiry: f.expiry ? lastDay(f.expiry) : "" }).text}</div>` : ""}
+    <div class="chips">${[[0, "Как на упаковке"], [14, "14 дн."], [28, "28 дн."], [30, "1 мес."], [90, "3 мес."], [180, "6 мес."], [365, "1 год"]].map(([d, n]) => `<button class="${+f.afterDays === d ? "on" : ""} ${hint === d && +f.afterDays !== d ? "sug" : ""}" onclick="F.afterDays=${d};F.afterSet=1;drawForm()">${n}</button>`).join("")}
+      <input type="number" class="chipin" style="width:90px" inputmode="numeric" placeholder="дней" value="${[0, 14, 28, 30, 90, 180, 365].includes(+f.afterDays) ? "" : esc(f.afterDays)}" onchange="F.afterDays=+this.value||0;F.afterSet=1;drawForm()"></div>
+    ${(() => { const st = state({ ...f, expiry: f.expiry ? lastDay(f.expiry) : "" }); return st.d === Infinity ? "" : `<div class="small ${st.cls === "ok" ? "pos" : st.cls === "bad" ? "neg" : "warn"}" style="margin-top:6px">→ ${st.text}</div>`; })()}
     <details ${f.qty !== "" && f.qty !== null || f.times.length || f.interval ? "open" : ""}><summary>Количество, напоминания, интервал</summary>
       <label>Сколько осталось</label><div class="row"><input id="fQty" type="number" inputmode="decimal" value="${f.qty ?? ""}" placeholder="20" oninput="F.qty=this.value" style="flex:1">
         <input value="${esc(f.unit || FORMS[f.form][2])}" oninput="F.unit=this.value" style="width:90px"></div>
@@ -250,15 +253,48 @@ function drawForm() {
       ${f.times.length ? `<label>Курс до (необязательно)</label><input type="date" value="${esc(f.until)}" onchange="F.until=this.value">` : ""}</details>
     <label>Где лежит</label><input value="${esc(f.place)}" placeholder="кухня, верхняя полка" oninput="F.place=this.value">
     <label>Заметка</label><input value="${esc(f.note)}" placeholder="от температуры; врач сказал…" oninput="F.note=this.value">
-    <button class="btn" onclick="submitForm()">Сохранить</button>`);
+    <button class="btn" onclick="submitForm()">Сохранить</button>`, true);
 }
+
+// ✨ Claude fills what is still empty: the name (from the photo), the form, the date on the pack (only if it is on the photo),
+// days after opening. What the user has set by hand is not touched.
+let guessedFor = "";
+window.autoGuess = () => { if (F && S.ai && (F.name.trim().length >= 3 || F.newPhoto) && !F.id) guessNow(true); };
+window.guessNow = async (auto) => {
+  if (!F || F.guessing) return;
+  const name = F.name.trim(), img = F.newPhoto ? F.newPhoto.img : "";
+  if (!name && !img) { toast("Впишите название или сфотографируйте упаковку"); return; }
+  const key = name + "|" + img.length;
+  if (auto && key === guessedFor) return;
+  guessedFor = key;
+  const f = F; f.guessing = true; drawForm();
+  let done; f.pending = new Promise((r) => (done = r));
+  try {
+    const g = await api("/guess", { name, img });
+    if (F !== f) return;                                      // the form was closed meanwhile
+    const got = [];
+    if (g.name && !f.name.trim()) { f.name = g.name; got.push("название"); }
+    if (g.form && !f.formSet && g.form !== f.form) { f.form = g.form; got.push("форма"); }
+    if (g.expiry && !f.expiry) { f.expiry = g.expiry; got.push("срок с упаковки"); }
+    if (g.afterDays && !f.afterSet) { f.afterDays = g.afterDays; got.push("после вскрытия " + g.afterDays + " дней"); }
+    f.hint = [`✨ ${g.known ? "" : "Не уверен. "}${got.length ? "Заполнил: " + got.join(", ") + "." : "Добавить нечего."}`,
+      g.afterNote && "После вскрытия: " + esc(g.afterNote), g.storage && "Хранение: " + esc(g.storage),
+      !g.expiry && !f.expiry ? (img ? "Дату на фото не разглядел — впишите с упаковки." : "Дату с упаковки впишите сами или сфотографируйте её.") : "",
+      `<span class="muted">Проверьте по вкладышу.${g.cost ? ` · $${g.cost.toFixed(3)}` : ""}</span>`].filter(Boolean).join("<br>");
+  } catch (e) { if (F === f) f.hint = "✨ " + esc(navigator.onLine ? e.message : "Нужен интернет"); }
+  f.guessing = false; done();
+  if (F === f && !f.saving) drawForm();
+};
 const lastDay = (ym) => { const [y, m] = ym.split("-").map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`; };
 window.today = today;
 window.newWho = () => { const w = prompt("Для кого? (имя)"); if (w && w.trim()) { F.who = w.trim().slice(0, 40); drawForm(); } };
 window.submitForm = async () => {
   const f = F;
-  if (!f.name.trim()) { toast("Впишите название"); return; }
-  const btn = $("#sheet .btn:last-child"); if (btn) { btn.disabled = true; btn.textContent = "Сохраняю…"; }
+  if (!f.name.trim() && !f.guessing) { toast("Впишите название"); return; }
+  const btn = $("#sheet .btn:last-child"); if (btn) { btn.disabled = true; btn.textContent = f.guessing ? "Жду ✨…" : "Сохраняю…"; }
+  f.saving = true;
+  if (f.guessing) await f.pending;   // what Claude finds goes in too
+  if (!f.name.trim()) { f.saving = false; drawForm(); toast("Впишите название"); return; }
   try {
     const med = await saveMed({ ...f, expiry: f.expiry || "", qty: f.qty === "" ? null : f.qty });
     if (f.newPhoto) {
@@ -267,13 +303,14 @@ window.submitForm = async () => {
     }
     closeSheet();
     toast(`Сохранено — ${state(med).text}`);
-  } catch (e) { toast(navigator.onLine ? String(e.message) : "Нужен интернет"); if (btn) { btn.disabled = false; btn.textContent = "Сохранить"; } }
+  } catch (e) { toast(navigator.onLine ? String(e.message) : "Нужен интернет"); f.saving = false; if (btn) { btn.disabled = false; btn.textContent = "Сохранить"; } }
 };
 $("#photo").addEventListener("change", async (e) => {
   const file = e.target.files[0]; e.target.value = "";
   if (!file || !F) return;
   try { F.newPhoto = { img: await shrink(file, 1400, 0.75), thumb: await shrink(file, 240, 0.65) }; } catch (x) { toast("Не получилось открыть фото"); }
   drawForm();
+  autoGuess();
 });
 function shrink(file, max, q) {
   return new Promise((ok, no) => {
@@ -359,7 +396,10 @@ window.joinBox = async (code) => {
 
 // ------------------------------------------------------------------ the sheet, tabs, updates
 
-function openSheet(html) { const s = $("#sheet"); s.innerHTML = `<div class="in">${html}</div>`; s.classList.add("on"); fillPhotos(); }
+function openSheet(html, keep) {
+  const s = $("#sheet"), old = s.querySelector(".in"), top = keep && s.classList.contains("on") && old ? old.scrollTop : 0;
+  s.innerHTML = `<div class="in">${html}</div>`; s.classList.add("on"); s.querySelector(".in").scrollTop = top; fillPhotos();
+}
 function closeSheet() { $("#sheet").classList.remove("on"); F = null; if (pendingReload) setTimeout(reloadNow, 300); }
 window.closeSheet = closeSheet;
 $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") closeSheet(); });

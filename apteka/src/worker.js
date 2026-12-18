@@ -14,8 +14,10 @@
 //   POST /api/b/<id>/member     (X-Key) {who}
 //   POST /api/b/<id>/push       (X-Key) {sub, who}            this phone gets notifications
 //   POST /api/b/<id>/push/test  (X-Key) {endpoint}
+//   POST /api/b/<id>/guess      (X-Key) {name, img}            «✨ Заполнить»: Claude по названию/фото (secret ANTHROPIC_API_KEY)
 import { DurableObject } from "cloudflare:workers";
 import { newVapid, webPush } from "./push.js";
+import { guess } from "./guess.js";
 
 export default {
   async fetch(request, env) {
@@ -64,7 +66,7 @@ export class Box extends DurableObject {
     let meds = (await s.get("meds")) || [];
 
     if (url.pathname === "/state") {
-      return json({ meds, log: ((await s.get("log")) || []).slice(0, 300), members: (await s.get("members")) || [], vapid: (await vapidOf(s)).pub });
+      return json({ meds, log: ((await s.get("log")) || []).slice(0, 300), members: (await s.get("members")) || [], vapid: (await vapidOf(s)).pub, ai: !!this.env.ANTHROPIC_API_KEY });
     }
     if (url.pathname === "/med" && request.method === "POST") {
       const v = body.med || {};
@@ -124,6 +126,17 @@ export class Box extends DurableObject {
       const med = meds.find((x) => x.id === e.med);
       if (med && med.qty !== null && med.qty !== undefined) { med.qty = Math.round((med.qty + (e.n || 1)) * 100) / 100; await s.put("meds", meds); }
       return json({ ok: true, med });
+    }
+    if (url.pathname === "/guess") {
+      if (!this.env.ANTHROPIC_API_KEY) return json({ error: "Нет ключа Anthropic" }, 400);
+      const img = String(body.img || "").replace(/^data:[^,]*,/, "");
+      if (img.length > 2600000) return json({ error: "Фото слишком большое" }, 400);
+      try { return json(await guess(this.env, { name: name(body.name).slice(0, 80), img })); }
+      catch (e) {
+        const msg = String(e.message || e);
+        console.error("guess:", msg.slice(0, 300));
+        return json({ error: /credit balance/i.test(msg) ? "На балансе Anthropic кончились деньги" : "Не получилось — впишите вручную" }, 502);
+      }
     }
     if (url.pathname === "/member") {
       const w = name(body.who);
