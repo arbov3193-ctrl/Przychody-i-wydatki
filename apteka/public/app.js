@@ -256,7 +256,12 @@ function drawForm() {
     <label>После вскрытия годно${hint ? ` <span class="muted">(для этой формы часто ${hint} дн. — смотрите вкладыш)</span>` : ""}</label>
     <div class="chips">${[[0, "Как на упаковке"], [14, "14 дн."], [28, "28 дн."], [30, "1 мес."], [90, "3 мес."], [180, "6 мес."], [365, "1 год"]].map(([d, n]) => `<button class="${+f.afterDays === d ? "on" : ""} ${hint === d && +f.afterDays !== d ? "sug" : ""}" onclick="F.afterDays=${d};F.afterSet=1;drawForm()">${n}</button>`).join("")}
       <input type="number" class="chipin" style="width:90px" inputmode="numeric" placeholder="дней" value="${[0, 14, 28, 30, 90, 180, 365].includes(+f.afterDays) ? "" : esc(f.afterDays)}" onchange="F.afterDays=+this.value||0;F.afterSet=1;drawForm()"></div>
-    ${(() => { const st = state({ ...f, expiry: f.expiry ? lastDay(f.expiry) : "" }); return st.d === Infinity ? "" : `<div class="small ${st.cls === "ok" ? "pos" : st.cls === "bad" ? "neg" : "warn"}" style="margin-top:6px">→ ${st.text}</div>`; })()}
+    ${(() => { const st = state({ ...f, expiry: f.expiry ? lastDay(f.expiry) : "" }); if (st.d === Infinity) return "";
+      // how it is counted: the earlier of the date on the pack and «opened + N days»
+      const pack = f.expiry ? lastDay(f.expiry) : "", byOpen = f.opened && f.afterDays ? addDays(f.opened, f.afterDays - 1) : "";
+      const why = pack && byOpen ? (byOpen < pack ? `открыто ${dmy(f.opened)} + ${f.afterDays} дн. — это раньше, чем на упаковке (${dmy(pack)}); если в инструкции нет срока после вскрытия — «Как на упаковке»` : `на упаковке ${dmy(pack)} — раньше, чем открыто + ${f.afterDays} дн. (${dmy(byOpen)})`)
+        : byOpen ? `открыто ${dmy(f.opened)} + ${f.afterDays} дн.` : !f.opened && f.afterDays ? `после вскрытия будет ${f.afterDays} дн. — укажите, когда открыли` : "";
+      return `<div class="small ${st.cls === "ok" ? "pos" : st.cls === "bad" ? "neg" : "warn"}" style="margin-top:6px">→ ${st.text}</div>${why ? `<div class="small muted" style="margin-top:2px">${why}</div>` : ""}`; })()}
     <details ${f.qty !== "" && f.qty !== null || f.times.length || f.interval ? "open" : ""}><summary>Количество, напоминания, интервал</summary>
       <label>Сколько осталось</label><div class="row"><input id="fQty" type="number" inputmode="decimal" value="${f.qty ?? ""}" placeholder="20" oninput="F.qty=this.value" style="flex:1">
         <input value="${esc(f.unit || FORMS[f.form][2])}" oninput="F.unit=this.value" style="width:90px"></div>
