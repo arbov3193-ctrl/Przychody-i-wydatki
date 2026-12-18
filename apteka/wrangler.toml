@@ -1,0 +1,19 @@
+# «Аптечка» — a separate web app for the iPhone home screen: medicines, when opened, until when they are good, doses, reminders.
+# Deployed by .github/workflows/apteka.yml → https://apteka.<subdomain>.workers.dev
+name = "apteka"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# one Durable Object per family's medicine box: the medicines, their photos, the log of doses and the reminders (alarm)
+[[durable_objects.bindings]]
+name = "BOX"
+class_name = "Box"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Box"]

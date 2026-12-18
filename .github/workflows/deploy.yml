@@ -5,7 +5,7 @@ name: Budget
 on:
   push:
     branches: [main]
-    paths-ignore: ["ceny/**", ".github/workflows/ceny.yml"]   # «Где дешевле» has its own workflow
+    paths-ignore: ["ceny/**", ".github/workflows/ceny.yml", "apteka/**", ".github/workflows/apteka.yml"]   # «Где дешевле» and «Аптечка» have their own workflows
   workflow_dispatch:
 
 jobs:

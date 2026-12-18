@@ -391,6 +391,9 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.job) poll(); });
 }
 try { if (sessionStorage.getItem("updated")) { sessionStorage.removeItem("updated"); setTimeout(() => toast("Обновлено ✓"), 400); } } catch (e) {}
+// /?q=… — opened from another app (e.g. «Аптечка» → «🛒 Где дешевле»): the name is put in the search field, the search
+// itself is started by the user (it costs money)
+{ const pq = new URLSearchParams(location.search).get("q"); if (pq) { q = pq.slice(0, 200); tab = "find"; } }
 if (location.search) history.replaceState(null, "", "/");
 render();
 poll();
