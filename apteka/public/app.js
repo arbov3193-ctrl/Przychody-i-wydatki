@@ -195,7 +195,7 @@ window.openMed = (id) => {
   const st = state(m), l = lastTake(m), nx = nextOk(m);
   const log = (S.log || []).filter((e) => e.med === id).slice(0, 8);
   const ceny = location.origin.replace("://apteka.", "://ceny.");
-  openSheet(`<div class="row"><b class="sp" style="font-size:20px">${esc(m.name)}</b><button class="mini" onclick="closeSheet()">✕</button></div>
+  openSheet(`<div class="row shead"><b class="sp" style="font-size:20px">${esc(m.name)}</b><button class="x" onclick="closeSheet()" aria-label="Закрыть">✕</button></div>
     ${gallery(m)}
     <div class="card ${st.cls}"><div class="st"><b>${st.text}</b></div>
       <div class="small muted" style="margin-top:4px">${m.expiry ? `на упаковке: до ${dmy(m.expiry)}` : "срок на упаковке не указан"}${m.afterDays ? ` · после вскрытия ${m.afterDays} дн.` : ""}</div>
@@ -241,7 +241,7 @@ window.openForm = (id) => {
 function drawForm() {
   const f = F, hint = AFTER_HINT[f.form];
   const people = [...new Set([...(S.members || []), ...S.meds.map((m) => m.who).filter(Boolean)])];
-  openSheet(`<div class="row"><b class="sp" style="font-size:20px">${f.id ? "Изменить" : "Новое лекарство"}</b><button class="mini" onclick="closeSheet()">✕</button></div>
+  openSheet(`<div class="row shead"><b class="sp" style="font-size:20px">${f.id ? "Изменить" : "Новое лекарство"}</b><button class="x" onclick="closeSheet()" aria-label="Закрыть">✕</button></div>
     ${formPhotos(f)}
     <label>Название</label><div class="row"><input id="fName" value="${esc(f.name)}" placeholder="Нурофен для детей 100 мг/5 мл" oninput="F.name=this.value" onchange="autoGuess()" style="flex:1">
       ${S.ai ? `<button class="mini ai" onclick="guessNow()" ${f.guessing ? "disabled" : ""}>${f.guessing ? "…" : "✨"}</button>` : ""}</div>

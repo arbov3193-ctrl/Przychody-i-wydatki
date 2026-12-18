@@ -60,7 +60,7 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}summar
 .day{font-size:13px;font-weight:700;color:var(--muted);padding:10px 0 2px;text-transform:capitalize}
 #sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10;display:none;align-items:flex-end}
 #sheet.on{display:flex}
-#sheet .in{background:var(--bg);width:100%;max-width:640px;margin:0 auto;max-height:92vh;overflow-y:auto;-webkit-overflow-scrolling:touch;border-radius:22px 22px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom) + 24px)}
+#sheet .in{background:var(--bg);width:100%;max-width:640px;margin:0 auto;max-height:calc(100vh - env(safe-area-inset-top) - 28px);max-height:calc(100dvh - env(safe-area-inset-top) - 28px);overflow-y:auto;-webkit-overflow-scrolling:touch;border-radius:22px 22px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom) + 24px)}
 .btn img.ph{width:28px;height:28px;border-radius:6px;vertical-align:middle;margin-right:6px}
 .hint{margin-top:8px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--accent) 12%,var(--card));border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));line-height:1.45}
 .mini.ai{font-size:20px;padding:8px 12px;margin-top:6px}
@@ -72,3 +72,6 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}summar
 .pts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .pt{position:relative}.pt .ph{width:64px;height:64px}
 .pt button{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:12px;border:0;background:rgba(0,0,0,.7);color:#fff;font-size:12px}
+/* the sheet's title and ✕ stay on top while it scrolls; ✕ is a big target, away from the iPhone's status bar */
+#sheet .shead{position:sticky;top:-18px;z-index:2;background:var(--bg);margin:-18px -16px 0;padding:14px 12px 10px 16px}
+#sheet .x{flex:none;width:44px;height:44px;border-radius:22px;border:1px solid var(--line);background:var(--chip);color:var(--text);font-size:18px;font-weight:700;touch-action:manipulation}
