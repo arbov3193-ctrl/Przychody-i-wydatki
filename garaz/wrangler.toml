@@ -1,0 +1,20 @@
+# «Гараж» — a separate web app for the iPhone home screen: which car parts were replaced when, for how much and at what mileage.
+# Deployed by .github/workflows/garaz.yml → https://garaz.<subdomain>.workers.dev
+name = "garaz"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# one Durable Object per garage (a family's cars): the cars, the replacements, the receipt photos and the reminders (alarm)
+[[durable_objects.bindings]]
+name = "GARAGE"
+class_name = "Garage"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Garage"]
