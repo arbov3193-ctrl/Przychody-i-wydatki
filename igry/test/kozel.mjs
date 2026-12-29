@@ -3,19 +3,24 @@ import '../public/config.js'; import '../public/kozel.js'; import assert from 'n
 const K = Kozel, c = (s, r) => s * 13 + { 6: 4, 7: 5, 8: 6, 9: 7, 10: 8, В: 9, Д: 10, К: 11, Т: 12 }[r];
 if (process.argv[2] === 'levels') {
   const [hi, lo, N, from = 0] = process.argv.slice(3).map(Number); let w = 0, d = 0;
-  for (let i = from; i < from + N; i++) for (const me of [0, 1]) { const rng = makeRng(i * 31 + 7), s = K.create({ level: 0, ace: 0, trump: 0, goal: 0 }, rng); while (!K.over(s)) { s.level = s.turn % 2 === me ? hi : lo; if (K.play(s, K.choose(s, rng, 60))) K.sweep(s); } if (s.pts[me] > 60) w++; else if (s.pts[me] === 60) d++; }
+  for (let i = from; i < from + N; i++) for (const me of [0, 1]) { const rng = makeRng(i * 31 + 7), s = K.create({ level: 0, trump: 0, goal: 0 }, rng); while (!K.over(s)) { s.level = s.turn % 2 === me ? hi : lo; if (K.play(s, K.choose(s, rng, 60))) K.sweep(s); } if (s.pts[me] > 60) w++; else if (s.pts[me] === 60) d++; }
   console.log(`kozel level ${hi} v ${lo}: won ${w}, drawn ${d} of ${2 * N}`);
 } else {
-  const T = 2, take = (ace, ...cs) => K.winner({ trump: T, ace }, cs.map((x, p) => ({ p, c: x }))).p;
-  assert.equal(take(0, c(0, 'В'), c(2, 6), c(3, 'В'), c(2, 'Т')), 1, 'the trump six beats the top jack');
-  assert.equal(take(0, c(2, 'Т'), c(1, 'В'), c(2, 10), c(2, 'К')), 1, 'the lowest jack beats the trump ace');
-  assert.equal(take(0, c(1, 'В'), c(2, 'В'), c(3, 'В'), c(0, 'В')), 3, 'jacks: clubs on top');
-  assert.equal(take(0, c(0, 'Т'), c(2, 10), c(2, 'К'), c(0, 10)), 0, 'an ace beats the trump suit');
-  assert.equal(take(1, c(0, 'Т'), c(2, 7), c(0, 'К'), c(0, 10)), 1, 'the other setting: a trump beats a plain ace');
-  assert.equal(take(0, c(0, 'Т'), c(1, 'Т'), c(0, 7), c(0, 8)), 0, 'of two plain aces the first holds'); assert.equal(take(0, c(0, 'Т'), c(2, 'Т'), c(0, 7), c(0, 8)), 1);
-  assert.equal(take(0, c(0, 6), c(1, 10), c(0, 7), c(3, 6)), 2, 'other sixes are plain cards'); assert.equal(take(0, c(0, 'К'), c(0, 10), c(0, 'Д'), c(2, 7)), 3);
-  for (let ace = 0; ace < 2; ace++) for (let trump = 0; trump < 2; trump++) for (let goal = 0; goal < 2; goal++) for (let level = 0; level < 4; level++) for (let i = 0; i < (level < 2 ? 40 : 1); i++) {
-    const rng = makeRng(i + level * 100 + ace * 7), s = K.create({ level, ace, trump, goal }, rng); let deals = 0;
+  const st = (trump) => ({ trump }), take = (trump, ...cs) => K.winner(st(trump), cs.map((x, p) => ({ p, c: x }))).p;
+  const order = (t) => [c(3, 7), c(t, 6), c(0, 'В'), c(3, 'В'), c(2, 'В'), c(1, 'В'), ...['Т', 'К', 'Д', 10, 9, 8, 7].map((r) => c(t, r))].filter((x, i, a) => a.indexOf(x) === i);
+  for (let t = 0; t < 4; t++) { // the whole ladder of trumps, whichever suit leads; every one of them beats every plain ace
+    const o = order(t); assert.equal(o.length, t === 3 ? 12 : 13); for (let i = 0; i < o.length; i++) { assert(K.isTrump(st(t), o[i])); for (let j = i + 1; j < o.length; j++) { assert.equal(take(t, o[j], o[i]), 1); assert.equal(take(t, o[i], o[j]), 0); } for (let q = 0; q < 4; q++) if (q !== t) assert.equal(take(t, c(q, 'Т'), o[i]), 1); }
+    for (let q = 0; q < 4; q++) if (q !== t) { const p = ['Т', 'К', 'Д', 10, 9, 8, 7, 6].map((r) => c(q, r)).filter((x) => x !== c(3, 7)); for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) { assert.equal(take(t, p[j], p[i]), 1); assert.equal(take(t, p[i], p[j]), 0); } }
+  }
+  // the player's example: an ace of hearts, 8 of hearts, the partner has no hearts and gives a plain 10 of spades, 6 of hearts
+  assert.equal(take(1, c(2, 'Т'), c(2, 8), c(3, 10), c(2, 6)), 0);
+  const ex = { ...K.create({ level: 1, trump: 0, goal: 0 }, makeRng(1)), trump: 1, turn: 2, trick: [{ p: 0, c: c(2, 'Т') }, { p: 1, c: c(2, 8) }], hands: [[], [], [c(3, 10), c(1, 8), c(0, 6), c(3, 9)], []] };
+  assert.equal(K.legal(ex).length, 4, 'with no hearts any card may go, a trump is not forced'); assert.equal(K.policy(ex, makeRng(1)), c(3, 10), 'the partner gives points to the ace');
+  // a lead of the seven of spades asks for trumps
+  const lead = (h) => K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 7) }], hands: [[], h] }); assert.deepEqual(lead([c(1, 8), c(3, 'К'), c(0, 'В'), c(2, 6)]), [c(1, 8), c(0, 'В')]); assert.equal(lead([c(3, 'К'), c(2, 6)]).length, 2);
+  assert.deepEqual(K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 'Т') }], hands: [[], [c(3, 7), c(3, 6), c(1, 9)]] }), [c(3, 6)], 'on a plain spade the seven of spades is not asked for');
+  for (let trump = 0; trump < 2; trump++) for (let goal = 0; goal < 2; goal++) for (let level = 0; level < 4; level++) for (let i = 0; i < (level < 2 ? 40 : 1); i++) {
+    const rng = makeRng(i + level * 100), s = K.create({ level, trump, goal }, rng); let deals = 0;
     for (;;) { assert.equal(new Set(s.hands.flat()).size, 36); while (!K.over(s)) { const m = K.choose(s, rng, 5); assert(K.legal(s).includes(m)); if (K.play(s, m)) K.sweep(s); } assert.equal(s.pts[0] + s.pts[1], 120); assert.equal(s.taken[0] + s.taken[1], 9); K.settle(s); if (K.done(s)) break; assert(++deals < 200); K.deal(s, rng); }
   }
   console.log('kozel: house rules and whole games ok');

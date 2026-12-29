@@ -1,19 +1,19 @@
-// «Козёл»: 36 cards, two against two (seats 0 and 2 against 1 and 3). House rules: the six of trumps beats everything,
-// then the four jacks, then the aces (o.ace 0: any ace beats the trump suit too; 1: an ace is only the top of its own suit).
-// A card is suit * 13 + rank, suits ♣0 ♦1 ♥2 ♠3; rank 4 is a six, 9 a jack, 12 an ace.
+// «Козёл»: 36 cards, two against two (seats 0 and 2 against 1 and 3). House rules: the seven of spades beats everything,
+// then the six of trumps, the four jacks, then the trump suit; all of these are trumps. In a suit: ace, king, queen, 10, 9, 8, 7, 6.
+// A card is suit * 13 + rank, suits ♣0 ♦1 ♥2 ♠3; rank 4 is a six, 5 a seven, 9 a jack, 12 an ace.
 (function (root) {
   const suit = (c) => (c / 13) | 0, rank = (c) => c % 13, side = (p) => p % 2;
   const PTS = { 8: 10, 9: 2, 10: 3, 11: 4, 12: 11 }, pts = (c) => PTS[rank(c)] || 0, JACK = [3, 0, 1, 2]; // ♣ ♠ ♥ ♦, high to low
-  const ORD = { 4: 0, 5: 1, 6: 2, 7: 3, 10: 4, 11: 5, 8: 6, 12: 7 };
-  const top6 = (s, c) => rank(c) === 4 && suit(c) === s.trump, isTrump = (s, c) => suit(c) === s.trump || rank(c) === 9, group = (s, c) => (isTrump(s, c) ? 4 : suit(c));
-  function power(s, c, led) { // only a strictly greater power takes the trick, so of two equal aces the first one holds
+  const ORD = { 4: 0, 5: 1, 6: 2, 7: 3, 8: 4, 10: 5, 11: 6, 12: 7 }, SEVEN = 44;
+  const top6 = (s, c) => rank(c) === 4 && suit(c) === s.trump, isTrump = (s, c) => c === SEVEN || suit(c) === s.trump || rank(c) === 9, group = (s, c) => (isTrump(s, c) ? 4 : suit(c));
+  function power(s, c, led) { // the greatest power takes the trick; a plain card of another suit never does
+    if (c === SEVEN) return 110;
     if (top6(s, c)) return 100;
     if (rank(c) === 9) return 90 + JACK[suit(c)];
-    if (rank(c) === 12 && !s.ace) return 80 + (suit(c) === s.trump ? 1 : 0);
     return (suit(c) === s.trump ? 40 : group(s, c) === led ? 10 : -20) + ORD[rank(c)];
   }
   const winner = (s, t = s.trick) => { const led = group(s, t[0].c); return t.reduce((w, x) => (power(s, x.c, led) > power(s, w.c, led) ? x : w)); };
-  function create(o, rng) { return deal({ level: o.level, ace: o.ace, fixed: o.trump, goal: [12, 6][o.goal], fine: [0, 0], n: 0, first: (rng() * 4) | 0, carry: 1 }, rng); }
+  function create(o, rng) { return deal({ level: o.level, fixed: o.trump, goal: [12, 6][o.goal], fine: [0, 0], n: 0, first: (rng() * 4) | 0, carry: 1 }, rng); }
   function deal(s, rng) {
     const d = []; for (let q = 0; q < 4; q++) for (let r = 4; r < 13; r++) d.push(q * 13 + r); shuffle(d, rng);
     s.n++; s.first = (s.first + 1) % 4; s.trump = s.fixed === 1 ? 0 : (rng() * 4) | 0;
@@ -32,17 +32,17 @@
   }
   const done = (s) => Math.max(...s.fine) >= s.goal;
   // ---- the opponents
-  const keep = (s, c) => (top6(s, c) ? 30 : rank(c) === 9 ? 18 + JACK[suit(c)] : pts(c) * 1.4 + (isTrump(s, c) ? 5 : 0) + ORD[rank(c)] * 0.1); // what it hurts to throw away
+  const keep = (s, c) => (c === SEVEN ? 36 : top6(s, c) ? 30 : rank(c) === 9 ? 18 + JACK[suit(c)] : pts(c) * 1.4 + (isTrump(s, c) ? 5 : 0) + ORD[rank(c)] * 0.1); // what it hurts to throw away
   const least = (a, f) => a.reduce((x, y) => (f(y) < f(x) ? y : x));
   function policy(s, rng) {
     const L = legal(s), p = s.turn; if (L.length === 1) return L[0];
     if (!s.trick.length) {
-      const h = s.hands[p], gone = (c) => s.played.includes(c) || h.includes(c), boss = L.filter((c) => { const g = group(s, c), v = power(s, c, g); for (let q = 0; q < 4; q++) for (let r = 4; r < 13; r++) { const x = q * 13 + r; if (!gone(x) && power(s, x, g) > v && (group(s, x) === g || rank(x) === 12)) return false; } return true; });
+      const h = s.hands[p], gone = (c) => s.played.includes(c) || h.includes(c), boss = L.filter((c) => { const g = group(s, c), v = power(s, c, g); for (let q = 0; q < 4; q++) for (let r = 4; r < 13; r++) { const x = q * 13 + r; if (!gone(x) && power(s, x, g) > v && group(s, x) === g) return false; } return true; });
       const good = boss.filter((c) => pts(c) > 9); if (good.length) return good[0];
       return least(L, (c) => keep(s, c) + rng());
     }
     const led = group(s, s.trick[0].c), w = winner(s), v = power(s, w.c, led), ours = side(w.p) === side(p), lastOne = s.trick.length === 3, pot = s.trick.reduce((a, t) => a + pts(t.c), 0);
-    if (ours && (lastOne || v >= 80)) { const fat = L.filter((c) => rank(c) !== 9 && !top6(s, c)); if (fat.length) return least(fat, (c) => -pts(c) + (isTrump(s, c) ? 2 : 0)); }
+    if (ours && (lastOne || v >= 90 || v % 10 === ORD[12])) { const fat = L.filter((c) => power(s, c, led) < 90); if (fat.length) return least(fat, (c) => -pts(c) + (isTrump(s, c) ? 2 : 0)); }
     const up = L.filter((c) => power(s, c, led) > v);
     if (up.length && !ours) { if (lastOne) { const c = least(up, (x) => keep(s, x) - pts(x) * 2.4); if (pot + pts(c) > 3 || keep(s, c) < 6) return c; } else { const c = least(up, (x) => keep(s, x) - power(s, x, led) * 0.12); if (pot >= 8 || keep(s, c) < 10) return c; } }
     return least(L, (c) => keep(s, c));
