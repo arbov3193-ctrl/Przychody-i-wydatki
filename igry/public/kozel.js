@@ -46,12 +46,20 @@
     const rich = legal(s).filter((c) => pts(c) && power(s, c, led) < 90), plain = rich.filter((c) => !isTrump(s, c)), from = plain.length ? plain : rich;
     return from.length ? least(from, (c) => -pts(c)) : -1;
   }
+  function dumps(s) { // the opponents hold the trick and nothing beats it: the card with the fewest points; and, when that one is a trump, the cheapest plain card to give in its place
+    if (!s.trick.length) return null; const led = group(s, s.trick[0].c), w = winner(s), v = power(s, w.c, led), L = legal(s); if (side(w.p) === side(s.turn) || L.some((c) => power(s, c, led) > v)) return null;
+    const low = L.filter((c) => power(s, c, led) < 90), by = (a) => least(a, (c) => pts(c) * 100 + keep(s, c)), a = by(low.length ? low : L), plain = low.filter((c) => !isTrump(s, c)); return isTrump(s, a) && plain.length ? [a, by(plain)] : [a];
+  }
+  function trumpWorth(s, c) { // the points a small trump may still bring: more as the higher trumps go out
+    let higher = 0; for (let x = 0; x < 52; x++) if (rank(x) > 3 && isTrump(s, x) && power(s, x, 4) > power(s, c, 4) && !s.played.includes(x) && !s.hands[s.turn].includes(x)) higher++;
+    const foes = [(s.turn + 1) % 4, (s.turn + 3) % 4]; return foes.every((q) => s.voids[q] >> 4 & 1) ? 9 : 1 + 8 / (1 + higher / 2);
+  }
   function help(s) { // what every level does for its side when there are points on the table, or -1. Then even a jack, the trump six and the seven of spades are worth spending
     const L = legal(s); if (!s.trick.length) return -1;
     const led = group(s, s.trick[0].c), out = group(s, L[0]) !== led, w = winner(s), v = power(s, w.c, led), ours = side(w.p) === side(s.turn), last = s.trick.length === 3, P = (c) => power(s, c, led);
     if (out) { const f = feed(s); if (f >= 0) return f; }
     const pot = s.trick.reduce((a, t) => a + pts(t.c), 0), up = L.filter((c) => P(c) > v), rich = up.filter((c) => P(c) < 90 && pts(c)), cheap = () => (rich.length ? least(rich, (c) => -pts(c)) : least(up, P));
-    if (!ours && !up.length) { const low = L.filter((c) => P(c) < 90); return least(low.length ? low : L, (c) => pts(c) * 100 + keep(s, c)); } // cannot beat it: the fewest points, and never a top trump if there is another card
+    const d = dumps(s); if (d) return d.length > 1 && pts(d[1]) < trumpWorth(s, d[0]) ? d[1] : d[0];
     if (!up.length || pot < 8 || (!out && !(last && !ours && pot >= 10))) return -1;
     if (last) return ours ? -1 : cheap();
     const danger = risky(s), strong = up.filter((c) => P(c) >= 40 + ORD[12]);
@@ -87,13 +95,13 @@
     return best;
   }
   function choose(s, rng, ms = tune.ai_think) {
-    const L = legal(s), p = s.turn; if (L.length === 1) return L[0];
-    const f = help(s); if (f >= 0) return f;
+    let L = legal(s); const p = s.turn, d = dumps(s), weigh = d && d.length > 1 && s.level > 1; if (L.length === 1) return L[0];
+    if (weigh) L = d; else { const f = help(s); if (f >= 0) return f; } // «Мастер» and «Гуру» play both ways out in their heads
     if (s.level === 0 && rng() < 0.55) return L[(rng() * L.length) | 0];
     const pref = policy(s, rng); if (s.level < 2) return pref;
-    const sc = L.map(() => 0), t0 = Date.now(), most = s.level === 3 ? 200 : 8; let k = 0;
+    const sc = L.map(() => 0), t0 = Date.now(), most = s.level === 3 ? 200 : weigh ? 40 : 8; let k = 0;
     for (; k < most && (k < 4 || Date.now() - t0 < ms); k++) { const hs = guess(s, p, rng); L.forEach((c, i) => { const q = clone(s, hs); if (play(q, c)) sweep(q); while (!over(q)) if (play(q, policy(q, rng))) sweep(q); const a = q.pts[side(p)]; sc[i] += a + (a > 60 ? 25 : 0) + (a > 30 ? 12 : 0) + (a > 89 ? 12 : 0); }); }
     let b = 0; L.forEach((c, i) => { if (c === pref) sc[i] += 0.5 * k; if (sc[i] > sc[b]) b = i; }); return L[b];
   }
-  root.Kozel = { create, deal, legal, play, sweep, over, settle, done, choose, policy, feed, power, group, isTrump, winner, pts, suit, rank };
+  root.Kozel = { create, deal, legal, play, sweep, over, settle, done, choose, policy, feed, dumps, power, group, isTrump, winner, pts, suit, rank };
 })(globalThis);
