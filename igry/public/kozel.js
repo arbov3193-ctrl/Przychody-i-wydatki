@@ -34,6 +34,12 @@
   // ---- the opponents
   const keep = (s, c) => (c === SEVEN ? 36 : top6(s, c) ? 30 : rank(c) === 9 ? 18 + JACK[suit(c)] : pts(c) * 1.4 + (isTrump(s, c) ? 5 : 0) + ORD[rank(c)] * 0.1); // what it hurts to throw away
   const least = (a, f) => a.reduce((x, y) => (f(y) < f(x) ? y : x));
+  function feed(s) { // our side holds the trick: add points to it. Plain cards first; with none, the trump ace, 10, king or queen
+    if (!s.trick.length) return -1; const led = group(s, s.trick[0].c), w = winner(s), v = power(s, w.c, led);
+    if (side(w.p) !== side(s.turn) || !(s.trick.length === 3 || v >= 90 || v % 10 === ORD[12])) return -1;
+    const rich = legal(s).filter((c) => pts(c) && power(s, c, led) < 90), plain = rich.filter((c) => !isTrump(s, c)), from = plain.length ? plain : rich;
+    return from.length ? least(from, (c) => -pts(c)) : -1;
+  }
   function policy(s, rng) {
     const L = legal(s), p = s.turn; if (L.length === 1) return L[0];
     if (!s.trick.length) {
@@ -42,7 +48,7 @@
       return least(L, (c) => keep(s, c) + rng());
     }
     const led = group(s, s.trick[0].c), w = winner(s), v = power(s, w.c, led), ours = side(w.p) === side(p), lastOne = s.trick.length === 3, pot = s.trick.reduce((a, t) => a + pts(t.c), 0);
-    if (ours && (lastOne || v >= 90 || v % 10 === ORD[12])) { const fat = L.filter((c) => power(s, c, led) < 90); if (fat.length) return least(fat, (c) => -pts(c) + (isTrump(s, c) ? 2 : 0)); }
+    const f = feed(s); if (f >= 0) return f;
     const up = L.filter((c) => power(s, c, led) > v);
     if (up.length && !ours) { if (lastOne) { const c = least(up, (x) => keep(s, x) - pts(x) * 2.4); if (pot + pts(c) > 3 || keep(s, c) < 6) return c; } else { const c = least(up, (x) => keep(s, x) - power(s, x, led) * 0.12); if (pot >= 8 || keep(s, c) < 10) return c; } }
     return least(L, (c) => keep(s, c));
@@ -61,11 +67,12 @@
   }
   function choose(s, rng, ms = tune.ai_think) {
     const L = legal(s), p = s.turn; if (L.length === 1) return L[0];
+    if (s.trick.length && group(s, L[0]) !== group(s, s.trick[0].c)) { const f = feed(s); if (f >= 0) return f; } // out of the suit: every level helps its partner
     if (s.level === 0 && rng() < 0.55) return L[(rng() * L.length) | 0];
     const pref = policy(s, rng); if (s.level < 2) return pref;
     const sc = L.map(() => 0), t0 = Date.now(), most = s.level === 3 ? 200 : 8; let k = 0;
     for (; k < most && (k < 4 || Date.now() - t0 < ms); k++) { const hs = guess(s, p, rng); L.forEach((c, i) => { const q = clone(s, hs); if (play(q, c)) sweep(q); while (!over(q)) if (play(q, policy(q, rng))) sweep(q); const a = q.pts[side(p)]; sc[i] += a + (a > 60 ? 25 : 0) + (a > 30 ? 12 : 0) + (a > 89 ? 12 : 0); }); }
     let b = 0; L.forEach((c, i) => { if (c === pref) sc[i] += 0.5 * k; if (sc[i] > sc[b]) b = i; }); return L[b];
   }
-  root.Kozel = { create, deal, legal, play, sweep, over, settle, done, choose, policy, power, group, isTrump, winner, pts, suit, rank };
+  root.Kozel = { create, deal, legal, play, sweep, over, settle, done, choose, policy, feed, power, group, isTrump, winner, pts, suit, rank };
 })(globalThis);

@@ -16,6 +16,12 @@ if (process.argv[2] === 'levels') {
   assert.equal(take(1, c(2, 'Т'), c(2, 8), c(3, 10), c(2, 6)), 0);
   const ex = { ...K.create({ level: 1, trump: 0, goal: 0 }, makeRng(1)), trump: 1, turn: 2, trick: [{ p: 0, c: c(2, 'Т') }, { p: 1, c: c(2, 8) }], hands: [[], [], [c(3, 10), c(1, 8), c(0, 6), c(3, 9)], []] };
   assert.equal(K.legal(ex).length, 4, 'with no hearts any card may go, a trump is not forced'); assert.equal(K.policy(ex, makeRng(1)), c(3, 10), 'the partner gives points to the ace');
+  // the same for every suit, trump and level: plain points first, else the trump ace, 10, king, queen; never the top trumps; nothing when they hold the trick
+  for (let t = 0; t < 4; t++) for (let q = 0; q < 4; q++) if (q !== t) for (let level = 0; level < 4; level++) {
+    const z = [0, 1, 2, 3].find((x) => x !== t && x !== q), low = z === 3 ? 6 : 8, go = (h, a = 'Т', b = 8) => K.choose({ ...ex, level, trump: t, trick: [{ p: 0, c: c(q, a) }, { p: 1, c: c(q, b) }], hands: [[c(q, 6)], [c(q, 9)], h, [c(q, 'К'), c(q, 10)]] }, makeRng(t * 9 + q), 20);
+    assert.equal(go([c(z, 10), c(t, 'Т'), c(z, low)]), c(z, 10)); let h = [c(z, low), c(t, 8), c(t, 'Д'), c(t, 'К'), c(t, 10), c(t, 'Т'), c(0, 'В'), c(t, 6)]; for (const r of ['Т', 10, 'К', 'Д']) { assert.equal(go(h), c(t, r)); h = h.filter((x) => x !== c(t, r)); }
+    assert.equal(K.feed({ ...ex, trump: t, trick: [{ p: 0, c: c(q, 'К') }, { p: 1, c: c(q, 'Т') }], hands: [[], [], [c(t, 'Т')], []] }), -1);
+  }
   // a lead of the seven of spades asks for trumps
   const lead = (h) => K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 7) }], hands: [[], h] }); assert.deepEqual(lead([c(1, 8), c(3, 'К'), c(0, 'В'), c(2, 6)]), [c(1, 8), c(0, 'В')]); assert.equal(lead([c(3, 'К'), c(2, 6)]).length, 2);
   assert.deepEqual(K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 'Т') }], hands: [[], [c(3, 7), c(3, 6), c(1, 9)]] }), [c(3, 6)], 'on a plain spade the seven of spades is not asked for');
