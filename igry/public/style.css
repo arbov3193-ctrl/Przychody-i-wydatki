@@ -42,3 +42,4 @@ button:focus-visible{outline:3px solid #ff8a1e;outline-offset:2px}button:focus:n
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .cells span{rotate:var(--r,0deg)}
 .mn{height:40px;padding:0 13px;margin-right:6px;border-radius:12px;background:#fff;color:#10173f;box-shadow:0 4px 0 #7883cf;font:700 18px/1 Cond,sans-serif;display:flex;align-items:center;gap:2px;flex:none}.mn:active{transform:translateY(3px);box-shadow:0 1px 0 #7883cf}
+.hand button{touch-action:none}
