@@ -148,16 +148,39 @@ function balanceCard() {
   // what we are owed counts as money that will come: it lowers «Необходимо» (it is not on the account yet, so not in «Баланс»)
   const need = bud.total - b.value - (b.owed || 0);
   const inc = (S.inc || []).reduce((a, t) => a + t.amount, 0), out = sums().spent;
-  const mName = MONTHS[Number(month.slice(5)) - 1];
-  return `<div class="card">
-    <div class="bal">
-      <div onclick="openBalance()"><div class="small muted">Баланс ✎ · есть</div><div class="big ${b.value < 0 ? "neg" : ""}">${fmt0(b.value)}</div>${b.owed ? `<div class="owed" onclick="event.stopPropagation();document.getElementById('owed').scrollIntoView({behavior:'smooth'})">(${fmt0(b.owed)} должны вернуть)</div>` : ""}</div>
-      <div onclick="document.getElementById('budget').scrollIntoView({behavior:'smooth'})" style="text-align:right"><div class="small muted">Бюджет · надо</div><div class="big">${fmt0(bud.total)}</div></div>
-    </div>
-    <div class="needline ${need > 0 ? "short" : "ok"}">${need > 0 ? `Необходимо: <b>${fmt0(need)}</b>` : `Хватает · останется <b>${fmt0(-need)}</b>`}${b.owed ? `<div class="small" style="opacity:.8;margin-top:2px">с учётом ${fmt0(b.owed)}, которые должны вернуть</div>` : ""}</div>
-    <div class="row small muted" style="margin-top:6px"><span class="sp">${mName[0].toUpperCase() + mName.slice(1)}: <span class="pos">+${fmt0(inc)}</span> доходы · −${fmt0(out)} расходы</span></div>
-    ${b.start ? "" : `<div class="small muted" style="margin-top:6px">Нажмите «Баланс», чтобы вписать, сколько сейчас на счёте, — дальше он будет считаться сам.</div>`}
+  const pct = inc > 0 ? Math.min(100, Math.round((out / inc) * 100)) : (out > 0 ? 100 : 0);
+  return `<div class="card hero" onclick="openBalance()">
+    <div class="small muted">Баланс · есть ✎</div>
+    <div class="free ${b.value < 0 ? "neg" : ""}">${fmt0(b.value)}</div>
+    ${b.owed ? `<div class="owed" onclick="event.stopPropagation();document.getElementById('owed').scrollIntoView({behavior:'smooth'})">(${fmt0(b.owed)} должны вернуть)</div>` : ""}
+    <div class="needline ${need > 0 ? "short" : "ok"}" onclick="event.stopPropagation();document.getElementById('budget').scrollIntoView({behavior:'smooth'})">${need > 0 ? `Необходимо: <b>${fmt0(need)}</b>` : `Хватает · останется <b>${fmt0(-need)}</b>`}${b.owed ? `<div class="small" style="opacity:.8;margin-top:2px">с учётом ${fmt0(b.owed)}, которые должны вернуть</div>` : ""}</div>
+    <div class="pbar"><i style="width:${pct}%"></i></div>
+    <div class="plab"><span>Потрачено ${fmt0(out)}</span><span>Доход +${fmt0(inc)} · ${pct}%</span></div>
+    ${b.start ? "" : `<div class="small muted" style="margin-top:8px">Нажмите, чтобы вписать, сколько сейчас на счёте, — дальше он считается сам.</div>`}
+  </div>
+  <div class="statchips">
+    <div class="sc" onclick="document.getElementById('budget').scrollIntoView({behavior:'smooth'})"><small>Бюджет · надо</small><b>${fmt0(bud.total)}</b></div>
+    <div class="sc inc"><small>Доходы</small><b>+${fmt0(inc)}</b></div>
+    <div class="sc exp"><small>Расходы</small><b>−${fmt0(out)}</b></div>
   </div>`;
+}
+// donut of this month's spending by category, with a short legend
+const DONUT_COLORS = ["#3f6e5a", "#4d7cff", "#d99a1e", "#8a6cf0", "#2f9a63", "#d64545", "#e0734a", "#39b0c4", "#c25a8a"];
+function spendDonut() {
+  const { by } = sums();
+  const items = S.categories.map((c) => ({ c, sp: by[c.id] || 0 })).filter((x) => x.sp > 0).sort((a, b) => b.sp - a.sp);
+  const other = Object.keys(by).filter((k) => !S.categories.some((c) => c.id === k)).reduce((a, k) => a + by[k], 0);
+  if (other > 0) items.push({ c: { emoji: "📦", name: "Прочее" }, sp: other });
+  const total = items.reduce((a, x) => a + x.sp, 0);
+  if (!total) return "";
+  const r = 52, C = 2 * Math.PI * r, sw = 16; let cum = 0;
+  const segs = items.map((x, i) => {
+    x.col = DONUT_COLORS[i % DONUT_COLORS.length];
+    const frac = x.sp / total, len = frac * C, rot = -90 + cum * 360; cum += frac;
+    return `<circle cx="66" cy="66" r="${r}" fill="none" stroke="${x.col}" stroke-width="${sw}" transform="rotate(${rot} 66 66)" stroke-dasharray="${len.toFixed(1)} ${(C - len).toFixed(1)}"/>`;
+  }).join("");
+  const legend = items.slice(0, 6).map((x) => `<div class="lr"><span class="d" style="background:${x.col}"></span><span class="t">${esc(x.c.name)}</span><span class="p">${Math.round((x.sp / total) * 100)}%</span></div>`).join("");
+  return `<div class="card donutcard"><div class="ring"><svg width="120" height="120" viewBox="0 0 132 132"><circle cx="66" cy="66" r="52" fill="none" stroke="var(--chip)" stroke-width="16"/>${segs}</svg><div class="ctr"><b>${fmt0(total)}</b><small>потрачено</small></div></div><div class="legend">${legend}</div></div>`;
 }
 const noteBtn = (key, has) => `<button class="mini note ${has ? "has" : ""}" onclick="event.stopPropagation();openNote('${key}')" aria-label="Заметка">📝</button>`;
 function needCard() {
@@ -548,7 +571,7 @@ function renderMonth() {
       <div class="sp"><b>Гарантия «${esc(r.wtyName || r.note || "покупка")}» кончается</b><div class="small muted">${wtyLeft(r.wty)} — чек в «Чеки»</div></div><span>›</span></div>`).join("")}
     ${S.inbox.length ? `<div class="card row" onclick="setTab('inbox')"><span style="font-size:24px">📥</span><div class="sp"><b>${S.inbox.length} ${plural(S.inbox.length, "трата ждёт", "траты ждут", "трат ждут")} категорию</b>
       <div class="small muted">${fmt0(S.inbox.reduce((a, t) => a + t.amount, 0))} — нажмите, чтобы разобрать</div></div><span>›</span></div>` : ""}
-    <h2>По категориям</h2><div class="card">${cats || `<div class="empty">Трат пока нет. Нажмите ＋</div>`}
+    <h2>По категориям</h2>${spendDonut()}<div class="card">${cats || `<div class="empty">Трат пока нет. Нажмите ＋</div>`}
     ${other.map((k) => `<div class="cat" onclick="catHistory('${k}')"><div class="e">${catOf(k).emoji}</div><div class="sp n">${esc(catOf(k).name)}</div><div class="r">${fmt0(by[k])}</div></div>`).join("")}</div>
     ${S.members.length > 1 ? `<h2>Кто тратил</h2><div class="card">${S.members.map((w) => `<div class="cat"><div class="e">👤</div><div class="sp n">${esc(w)}</div><div class="r">${fmt0(S.tx.filter((t) => t.who === w).reduce((a, t) => a + t.amount, 0))}</div></div>`).join("")}</div>` : ""}`;
 }
