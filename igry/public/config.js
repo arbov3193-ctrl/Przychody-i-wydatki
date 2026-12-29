@@ -11,6 +11,7 @@
     ai_pause: v(0.85, 0.2, 3, 0.05),   // seconds before an opponent moves
     bout_pause: v(1.1, 0.2, 3, 0.05),  // seconds the finished bout or trick stays on the table
     ai_think: v(220, 50, 1000, 10),    // ms the strongest levels may compute a move
+    cheat_wait: v(3, 1, 10, 0.5),      // «С шулером»: seconds to catch a cheat (or cheat) before the bout goes on by itself
     cheat_rate: v(0.22, 0, 1, 0.01),   // «С шулером»: how often an opponent without a good move cheats
     bridge_deals: v(4, 1, 16, 1),      // deals in a duplicate or mini-bridge match
   };

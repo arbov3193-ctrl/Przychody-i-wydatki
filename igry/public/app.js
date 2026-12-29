@@ -161,16 +161,19 @@ function durakSay(s, L) { // the two lines over the hand and the buttons
   const p = D.actor(s), one = typeof sel === 'number' ? L.filter((q) => q.c === sel) : [], beat = one.find((q) => q.t === 'beat' && !q.cheat) || one.find((q) => q.t === 'beat'), tr = one.find((q) => q.t === 'transfer'), pl1 = one.find((q) => q.t === 'play');
   const nag = s.k === 5 && typeof sel === 'string' ? sec('Поймать!', 'catch') : '';
   if (s.over) return ['Партия окончена', '', ''];
-  if (p === -1) return [s.taking ? `${nm(s, s.def)} ${s.def ? 'берёт' : 'берёте'} карты` : 'Бито', s.k === 5 ? 'Нажмите карту на столе, если это обман' : msg, s.k === 5 ? nag + big('Дальше', 'bout') : ''];
+  if (p === -1) return [s.taking ? `${nm(s, s.def)} ${s.def ? 'берёт' : 'берёте'} карты` : 'Бито', s.k === 5 ? 'Обман? Нажмите карту на столе' : msg, s.k === 5 ? nag + big('Дальше', 'bout') : ''];
   if (p !== 0) return [s.out[0] ? 'Вы вышли, игра идёт' : `${nm(s, p)} думает`, msg, nag];
   if (!s.table.length) return ['Ваш ход', msg || `Отбивается ${nm(s, s.def)}`, big(pl1 ? 'Ходить ' + cpic(sel) : 'Выберите карту', 'do:play', pl1 ? '' : 'disabled')];
   if (p === s.def) return ['Отбивайтесь', msg || (L.length === 1 ? 'Бить нечем' : L.some((q) => q.t === 'transfer') ? 'Можно побить или перевести' : `Ходит ${nm(s, s.att)}`), nag + sec('Беру', 'do:take') + (tr ? sec('Перевести', 'do:transfer') : '') + (L.length > 1 ? big(beat ? (beat.cheat ? 'Схитрить ' : 'Бить ') + cpic(sel) : tr ? 'Не бьёт' : 'Выберите карту', 'do:beat', beat ? '' : 'disabled') : '')];
   return [s.taking ? `${nm(s, s.def)} берёт карты` : 'Можно подкинуть', msg || `На столе ${s.table.length} из ${s.limit}`, nag + sec(s.taking ? 'Хватит' : 'Бито', 'do:pass') + big(pl1 ? (pl1.cheat ? 'Схитрить ' : 'Подкинуть ') + cpic(sel) : 'Выберите карту', 'do:play', pl1 ? '' : 'disabled')];
 }
+let auto = false; // a move the game will make by itself if the player does nothing
+const autoStop = () => { if (auto) { queue = []; auto = busy = false; } };
+const autoGo = (fn) => { if (sel !== null) return; auto = busy = true; later(tune.cheat_wait, () => { auto = busy = false; fn(); }); };
 function durakRun() { // moves the table on until it is the player's turn
   const s = mem.cur.durak; if (!s || scr !== 'durak' || busy) return; const p = D.actor(s);
-  if (p === 0) return;
-  if (p === -1) { if (s.k === 5) return; busy = true; later(tune.bout_pause, () => { busy = false; durakEnd(); }); return; }
+  if (p === 0) { if (s.k === 5 && s.table.length && p !== s.def && D.legal(s).every((q) => q.t === 'pass' || q.cheat)) autoGo(() => durakDo(0, { t: 'pass' })); return; }
+  if (p === -1) { if (s.k === 5) return autoGo(durakEnd); busy = true; later(tune.bout_pause, () => { busy = false; durakEnd(); }); return; }
   busy = true; later(s.out[0] ? 0.25 : tune.ai_pause, () => { busy = false; const m = D.choose(s, rng); durakDo(p, m); });
 }
 function durakDo(p, m) {
@@ -333,7 +336,7 @@ function render() {
   if (keep) { const e = app.querySelector(`[data-a="${keep}"]`); if (e) e.focus({ preventScroll: true }); }
 }
 const figures = () => `<div class="scr blue">${Object.entries({ ...CAST }).map(([k, n], i) => `<div class="a c" style="left:${20 + (i % 3) * 120}px;top:${60 + ((i / 3) | 0) * 170}px;width:110px">${bust(k, 110)}<b>${n}</b></div>`).join('')}<div class="a c" style="left:260px;top:210px;width:110px">${host(170, 'left:8px;top:0')}<b class="a" style="left:0;right:0;top:172px">Ведущий</b></div>${[0, 1, 2, 3].map((s) => `<div class="a" style="left:${20 + s * 90}px;top:440px">${suit(s, 60, '', s === 0 || s === 3 ? '#fff' : RED)}</div>`).join('')}${[9, 23, 37, 51].map((c, i) => card(c, 80, `position:absolute;left:${20 + i * 90}px;top:540px`)).join('')}</div>`;
-function go(s) { queue = []; busy = false; sel = null; msg = ''; fresh = null; paused = false; modal = null; scr = s; render(); if (RUNS[s]) RUNS[s](); }
+function go(s) { queue = []; busy = auto = false; sel = null; msg = ''; fresh = null; paused = false; modal = null; scr = s; render(); if (RUNS[s]) RUNS[s](); }
 const MAKE = { wheel: () => Wheel.create(opt('wheel'), rng), sudoku: () => Sudoku.create(opt('sudoku'), rng), durak: durakNew, kozel: kozelNew, bridge: bridgeNew };
 const ACT = {
   home: () => go('main'), mute: () => { mem.mute = !mem.mute; save(); render(); }, open: (g) => { setFor = g; go('setup'); },
@@ -344,10 +347,10 @@ const ACT = {
   cell: (i) => { mem.cur.sudoku.sel = +i; msg = ''; render(); }, num: (d) => sudokuDid(Sudoku.put(mem.cur.sudoku, +d)), notes: () => { const s = mem.cur.sudoku; s.note = !s.note; msg = s.note ? 'Заметки включены' : ''; render(); }, undo: () => { Sudoku.undo(mem.cur.sudoku); msg = 'Ход отменён'; save(); render(); }, shint: () => sudokuDid(Sudoku.hint(mem.cur.sudoku)),
   sreset: () => { const s = mem.cur.sudoku; s.hist.push({ v: s.v.slice(), notes: JSON.parse(JSON.stringify(s.notes)) }); s.v = s.given.slice(); s.notes = {}; s.bad = 0; msg = 'Поле очищено, «Отменить» вернёт'; save(); render(); },
   kplay: () => { const s = mem.cur.kozel; if (!busy && kMine(s) && Kozel.legal(s).includes(sel)) kozelCard(s, sel); }, knext: () => kozelNext(mem.cur.kozel),
-  pick: (c) => { c = +c; const m = scr === 'bridge' ? mem.cur.bridge : null; if (scr === 'kozel' ? !kMine(mem.cur.kozel) || !Kozel.legal(mem.cur.kozel).includes(c) : m ? !ourTurn(m) || !B.legal(m.g).includes(c) : D.actor(mem.cur.durak) !== 0 || !D.legal(mem.cur.durak).some((q) => q.c === c)) return; if (sel === c) return app.querySelector('.btns [data-main]:not(:disabled)')?.click(); sel = c; snd.tap(); render(); },
-  pair: (i) => { sel = sel === 't' + i ? null : 't' + i; render(); },
-  catch: () => { const s = mem.cur.durak, r = D.accuse(s, 0, +sel.slice(1)); queue = []; busy = false; sel = null; r >= 0 ? snd.win() : snd.bad(); say(r > 0 ? `Поймали! ${nm(s, r)} берёт две карты` : r === 0 ? 'Это была ваша хитрость' : 'Всё честно, вы берёте карту'); save(); render(); durakRun(); },
-  bout: () => durakEnd(), do: (t) => { const s = mem.cur.durak; if (busy || D.actor(s) !== 0) return; const L = D.legal(s).filter((q) => q.t === t && (q.c === undefined || q.c === sel)), m = L.find((q) => !q.cheat) || L[0]; if (m) durakDo(0, m); },
+  pick: (c) => { c = +c; const m = scr === 'bridge' ? mem.cur.bridge : null; if (scr === 'kozel' ? !kMine(mem.cur.kozel) || !Kozel.legal(mem.cur.kozel).includes(c) : m ? !ourTurn(m) || !B.legal(m.g).includes(c) : D.actor(mem.cur.durak) !== 0 || !D.legal(mem.cur.durak).some((q) => q.c === c)) return; if (sel === c) return app.querySelector('.btns [data-main]:not(:disabled)')?.click(); autoStop(); sel = c; snd.tap(); render(); },
+  pair: (i) => { autoStop(); sel = sel === 't' + i ? null : 't' + i; render(); durakRun(); },
+  catch: () => { const s = mem.cur.durak, r = D.accuse(s, 0, +sel.slice(1)); queue = []; busy = auto = false; sel = null; r >= 0 ? snd.win() : snd.bad(); say(r > 0 ? `Поймали! ${nm(s, r)} берёт две карты` : r === 0 ? 'Это была ваша хитрость' : 'Всё честно, вы берёте карту'); save(); render(); durakRun(); },
+  bout: () => { autoStop(); durakEnd(); }, do: (t) => { autoStop(); const s = mem.cur.durak; if (busy || D.actor(s) !== 0) return; const L = D.legal(s).filter((q) => q.t === t && (q.c === undefined || q.c === sel)), m = L.find((q) => !q.cheat) || L[0]; if (m) durakDo(0, m); },
   lev: (l) => { const m = mem.cur.bridge; m.pick.l = +l; if (m.phase === 'bid') { const t = B.status(m.a).top; while (B.bid(m.pick.l, m.pick.s) <= t) m.pick.s++; } render(); }, str: (s) => { mem.cur.bridge.pick.s = +s; render(); },
   bid: (c) => { const m = mem.cur.bridge; if (busy || !ourTurn(m)) return; c = +c; if (m.phase === 'pick') return bridgeStart(m, { level: B.lev(c), strain: B.str(c), dbl: 1, decl: m.decl }); if (B.allowed(m.a, c)) bridgeCall(m, c); },
   tell: (i) => { const m = mem.cur.bridge, c = m.a.calls[i]; say(`${c === 0 ? 'Пас' : c < B.X ? words(B.lev(c), B.str(c)) : 'Контра'}: ${B.read(m.a).notes[i]}`); render(); },
