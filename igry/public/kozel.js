@@ -1,10 +1,10 @@
 // «Козёл»: 36 cards, two against two (seats 0 and 2 against 1 and 3). House rules: the seven of spades beats everything,
-// then the six of trumps, the four jacks, then the trump suit; all of these are trumps. In a suit: ace, king, queen, 10, 9, 8, 7, 6.
+// then the six of trumps, the four jacks, then the trump suit; all of these are trumps. In a suit: ace, 10, king, queen, 9, 8, 7, 6.
 // A card is suit * 13 + rank, suits ♣0 ♦1 ♥2 ♠3; rank 4 is a six, 5 a seven, 9 a jack, 12 an ace.
 (function (root) {
   const suit = (c) => (c / 13) | 0, rank = (c) => c % 13, side = (p) => p % 2;
   const PTS = { 8: 10, 9: 2, 10: 3, 11: 4, 12: 11 }, pts = (c) => PTS[rank(c)] || 0, JACK = [3, 0, 1, 2]; // ♣ ♠ ♥ ♦, high to low
-  const ORD = { 4: 0, 5: 1, 6: 2, 7: 3, 8: 4, 10: 5, 11: 6, 12: 7 }, SEVEN = 44;
+  const ORD = { 4: 0, 5: 1, 6: 2, 7: 3, 10: 4, 11: 5, 8: 6, 12: 7 }, SEVEN = 44;
   const top6 = (s, c) => rank(c) === 4 && suit(c) === s.trump, isTrump = (s, c) => c === SEVEN || suit(c) === s.trump || rank(c) === 9, group = (s, c) => (isTrump(s, c) ? 4 : suit(c));
   function power(s, c, led) { // the greatest power takes the trick; a plain card of another suit never does
     if (c === SEVEN) return 110;

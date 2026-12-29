@@ -7,10 +7,10 @@ if (process.argv[2] === 'levels') {
   console.log(`kozel level ${hi} v ${lo}: won ${w}, drawn ${d} of ${2 * N}`);
 } else {
   const st = (trump) => ({ trump }), take = (trump, ...cs) => K.winner(st(trump), cs.map((x, p) => ({ p, c: x }))).p;
-  const order = (t) => [c(3, 7), c(t, 6), c(0, 'В'), c(3, 'В'), c(2, 'В'), c(1, 'В'), ...['Т', 'К', 'Д', 10, 9, 8, 7].map((r) => c(t, r))].filter((x, i, a) => a.indexOf(x) === i);
+  const order = (t) => [c(3, 7), c(t, 6), c(0, 'В'), c(3, 'В'), c(2, 'В'), c(1, 'В'), ...['Т', 10, 'К', 'Д', 9, 8, 7].map((r) => c(t, r))].filter((x, i, a) => a.indexOf(x) === i);
   for (let t = 0; t < 4; t++) { // the whole ladder of trumps, whichever suit leads; every one of them beats every plain ace
     const o = order(t); assert.equal(o.length, t === 3 ? 12 : 13); for (let i = 0; i < o.length; i++) { assert(K.isTrump(st(t), o[i])); for (let j = i + 1; j < o.length; j++) { assert.equal(take(t, o[j], o[i]), 1); assert.equal(take(t, o[i], o[j]), 0); } for (let q = 0; q < 4; q++) if (q !== t) assert.equal(take(t, c(q, 'Т'), o[i]), 1); }
-    for (let q = 0; q < 4; q++) if (q !== t) { const p = ['Т', 'К', 'Д', 10, 9, 8, 7, 6].map((r) => c(q, r)).filter((x) => x !== c(3, 7)); for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) { assert.equal(take(t, p[j], p[i]), 1); assert.equal(take(t, p[i], p[j]), 0); } }
+    for (let q = 0; q < 4; q++) if (q !== t) { const p = ['Т', 10, 'К', 'Д', 9, 8, 7, 6].map((r) => c(q, r)).filter((x) => x !== c(3, 7)); for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) { assert.equal(take(t, p[j], p[i]), 1); assert.equal(take(t, p[i], p[j]), 0); } }
   }
   // the player's example: an ace of hearts, 8 of hearts, the partner has no hearts and gives a plain 10 of spades, 6 of hearts
   assert.equal(take(1, c(2, 'Т'), c(2, 8), c(3, 10), c(2, 6)), 0);
