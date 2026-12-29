@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: 20
       - name: Rules tests
-        run: for t in "rules.mjs wheel" "rules.mjs sudoku" "rules.mjs durak" "bridge.mjs all"; do node test/$t; done
+        run: for t in "rules.mjs wheel" "rules.mjs sudoku" "rules.mjs durak" "kozel.mjs" "bridge.mjs all"; do node test/$t; done
       - name: Deploy
         run: |
           # every deploy gives the service worker a new version, so the phones pick the update up
