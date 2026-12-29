@@ -51,6 +51,7 @@
     const led = group(s, s.trick[0].c), out = group(s, L[0]) !== led, w = winner(s), v = power(s, w.c, led), ours = side(w.p) === side(s.turn), last = s.trick.length === 3, P = (c) => power(s, c, led);
     if (out) { const f = feed(s); if (f >= 0) return f; }
     const pot = s.trick.reduce((a, t) => a + pts(t.c), 0), up = L.filter((c) => P(c) > v), rich = up.filter((c) => P(c) < 90 && pts(c)), cheap = () => (rich.length ? least(rich, (c) => -pts(c)) : least(up, P));
+    if (!ours && !up.length) { const low = L.filter((c) => P(c) < 90); return least(low.length ? low : L, (c) => pts(c) * 100 + keep(s, c)); } // cannot beat it: the fewest points, and never a top trump if there is another card
     if (!up.length || pot < 8 || (!out && !(last && !ours && pot >= 10))) return -1;
     if (last) return ours ? -1 : cheap();
     const danger = risky(s), strong = up.filter((c) => P(c) >= 40 + ORD[12]);

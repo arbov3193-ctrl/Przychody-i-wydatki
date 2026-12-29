@@ -47,6 +47,12 @@ if (process.argv[2] === 'levels') {
     }
     assert.equal(go([c(0, 'В'), c(0, 9), c(0, 10)], [c(0, 'Т'), c(0, 7), c(1, 10)]), c(0, 'В'), 'following trumps, last, 21 points');
   }
+  // the opponent holds the trick and there is nothing to beat it with: the fewest points go, at every level and seat
+  for (let turn = 0; turn < 4; turn++) for (let level = 0; level < 4; level++) for (let i = 0; i < 5; i++) {
+    const go = (h, a, b) => K.choose({ ...ex, level, trump: 0, turn, played: [], voids: [0, 0, 0, 0], trick: [{ p: (turn + 2) % 4, c: a }, { p: (turn + 3) % 4, c: b }], hands: [0, 1, 2, 3].map((q) => (q === turn ? h : [c(1, 6), c(1, 7), c(1, 8)].slice(0, h.length - (q === (turn + 1) % 4 ? 0 : 1)))) }, makeRng(i), 20);
+    assert.equal(go([c(3, 10), c(3, 'Д'), c(3, 8)], c(2, 'Т'), c(0, 'В')), c(3, 8)); assert.equal(go([c(3, 10), c(3, 'Д'), c(3, 'К')], c(2, 'Т'), c(0, 'В')), c(3, 'Д'), 'only points: the fewest');
+    assert.equal(go([c(3, 'Д'), c(0, 9), c(3, 10)], c(2, 'Т'), c(0, 'В')), c(0, 9)); assert.equal(go([c(1, 'В'), c(3, 'К')], c(2, 'Т'), c(0, 'В')), c(3, 'К'), 'a jack is kept'); assert.equal(go([c(2, 10), c(2, 6), c(3, 9)], c(2, 9), c(2, 'Т')), c(2, 6), 'the same when following suit');
+  }
   // a lead of the seven of spades asks for trumps
   const lead = (h) => K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 7) }], hands: [[], h] }); assert.deepEqual(lead([c(1, 8), c(3, 'К'), c(0, 'В'), c(2, 6)]), [c(1, 8), c(0, 'В')]); assert.equal(lead([c(3, 'К'), c(2, 6)]).length, 2);
   assert.deepEqual(K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 'Т') }], hands: [[], [c(3, 7), c(3, 6), c(1, 9)]] }), [c(3, 6)], 'on a plain spade the seven of spades is not asked for');
