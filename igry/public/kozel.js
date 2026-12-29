@@ -34,6 +34,12 @@
   // ---- the opponents
   const keep = (s, c) => (c === SEVEN ? 36 : top6(s, c) ? 30 : rank(c) === 9 ? 18 + JACK[suit(c)] : pts(c) * 1.4 + (isTrump(s, c) ? 5 : 0) + ORD[rank(c)] * 0.1); // what it hurts to throw away
   const least = (a, f) => a.reduce((x, y) => (f(y) < f(x) ? y : x));
+  function wise(s) { // the legal cards without a wasted top one: the seven of spades, the trump six or a higher jack stays in the hand when a lower one does the same job
+    const L = legal(s), p = s.turn, t = s.trick, led = t.length ? group(s, t[0].c) : 4, P = (c) => power(s, c, led), top = L.filter((c) => P(c) >= 90); if (top.length < 2) return L;
+    const w = t.length ? winner(s) : null, v = w ? P(w.c) : -99, ours = w && side(w.p) === side(p), foe = [1, 2, 3].slice(0, 3 - t.length).some((k) => side(p + k) !== side(p)), pot = t.reduce((a, x) => a + pts(x.c), 0), out = [];
+    for (let q = 0; q < 4; q++) for (let k = 4; k < 13; k++) { const x = q * 13 + k; if (isTrump(s, x) && P(x) >= 90 && !s.played.includes(x) && !s.hands[p].includes(x)) out.push(P(x)); }
+    return L.filter((h) => P(h) < 90 || !top.some((j) => P(j) < P(h) && (P(h) < v || (!foe && (ours || P(j) > v)) || (P(j) > v && (!out.some((x) => x > P(j) && x < P(h)) || (P(h) >= 100 && P(j) < 100 && pot < 15))))));
+  }
   function risky(s) { // may an opponent who is still to play be out of the led suit and have a trump? The first round of a suit is taken as safe
     const led = group(s, s.trick[0].c), p = s.turn; let left = 0;
     for (let q = 0; q < 4; q++) for (let r = 4; r < 13; r++) { const c = q * 13 + r; if (group(s, c) === led && !s.played.includes(c) && !s.hands[p].includes(c)) left++; }
@@ -47,7 +53,7 @@
     return from.length ? least(from, (c) => -pts(c)) : -1;
   }
   function dumps(s) { // the opponents hold the trick and nothing beats it: the card with the fewest points; and, when that one is a trump, the cheapest plain card to give in its place
-    if (!s.trick.length) return null; const led = group(s, s.trick[0].c), w = winner(s), v = power(s, w.c, led), L = legal(s); if (side(w.p) === side(s.turn) || L.some((c) => power(s, c, led) > v)) return null;
+    if (!s.trick.length) return null; const led = group(s, s.trick[0].c), w = winner(s), v = power(s, w.c, led), L = wise(s); if (side(w.p) === side(s.turn) || L.some((c) => power(s, c, led) > v)) return null;
     const low = L.filter((c) => power(s, c, led) < 90), by = (a) => least(a, (c) => pts(c) * 100 + keep(s, c)), a = by(low.length ? low : L), plain = low.filter((c) => !isTrump(s, c)); return isTrump(s, a) && plain.length ? [a, by(plain)] : [a];
   }
   function trumpWorth(s, c) { // the points a small trump may still bring: more as the higher trumps go out
@@ -55,7 +61,7 @@
     const foes = [(s.turn + 1) % 4, (s.turn + 3) % 4]; return foes.every((q) => s.voids[q] >> 4 & 1) ? 9 : 1 + 8 / (1 + higher / 2);
   }
   function help(s) { // what every level does for its side when there are points on the table, or -1. Then even a jack, the trump six and the seven of spades are worth spending
-    const L = legal(s); if (!s.trick.length) return -1;
+    const L = wise(s); if (!s.trick.length) return -1;
     const led = group(s, s.trick[0].c), out = group(s, L[0]) !== led, w = winner(s), v = power(s, w.c, led), ours = side(w.p) === side(s.turn), last = s.trick.length === 3, P = (c) => power(s, c, led);
     if (out) { const f = feed(s); if (f >= 0) return f; }
     const pot = s.trick.reduce((a, t) => a + pts(t.c), 0), up = L.filter((c) => P(c) > v), rich = up.filter((c) => P(c) < 90 && pts(c)), cheap = () => (rich.length ? least(rich, (c) => -pts(c)) : least(up, P));
@@ -70,7 +76,7 @@
     return danger ? (strong.length ? least(strong, P) : ours ? -1 : least(up, (c) => -P(c))) : cheap();
   }
   function policy(s, rng) {
-    const L = legal(s), p = s.turn; if (L.length === 1) return L[0];
+    const L = wise(s), p = s.turn; if (L.length === 1) return L[0];
     if (!s.trick.length) {
       const h = s.hands[p], gone = (c) => s.played.includes(c) || h.includes(c), boss = L.filter((c) => { const g = group(s, c), v = power(s, c, g); for (let q = 0; q < 4; q++) for (let r = 4; r < 13; r++) { const x = q * 13 + r; if (!gone(x) && power(s, x, g) > v && group(s, x) === g) return false; } return true; });
       const good = boss.filter((c) => pts(c) > 9); if (good.length) return good[0];
@@ -95,7 +101,7 @@
     return best;
   }
   function choose(s, rng, ms = tune.ai_think) {
-    let L = legal(s); const p = s.turn, d = dumps(s), weigh = d && d.length > 1 && s.level > 1; if (L.length === 1) return L[0];
+    let L = wise(s); const p = s.turn, d = dumps(s), weigh = d && d.length > 1 && s.level > 1; if (L.length === 1) return L[0];
     if (weigh) L = d; else { const f = help(s); if (f >= 0) return f; } // «Мастер» and «Гуру» play both ways out in their heads
     if (s.level === 0 && rng() < 0.55) return L[(rng() * L.length) | 0];
     const pref = policy(s, rng); if (s.level < 2) return pref;
@@ -103,5 +109,5 @@
     for (; k < most && (k < 4 || Date.now() - t0 < ms); k++) { const hs = guess(s, p, rng); L.forEach((c, i) => { const q = clone(s, hs); if (play(q, c)) sweep(q); while (!over(q)) if (play(q, policy(q, rng))) sweep(q); const a = q.pts[side(p)]; sc[i] += a + (a > 60 ? 25 : 0) + (a > 30 ? 12 : 0) + (a > 89 ? 12 : 0); }); }
     let b = 0; L.forEach((c, i) => { if (c === pref) sc[i] += 0.5 * k; if (sc[i] > sc[b]) b = i; }); return L[b];
   }
-  root.Kozel = { create, deal, legal, play, sweep, over, settle, done, choose, policy, feed, dumps, power, group, isTrump, winner, pts, suit, rank };
+  root.Kozel = { create, deal, legal, play, sweep, over, settle, done, choose, policy, wise, feed, dumps, power, group, isTrump, winner, pts, suit, rank };
 })(globalThis);
