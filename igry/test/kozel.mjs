@@ -36,6 +36,17 @@ if (process.argv[2] === 'levels') {
     const at = (k) => (turn + 2 + k) % 4, go = (h, opp, out) => { const hands = [], voids = [0, 0, 0, 0]; hands[at(0)] = [c(1, 6), c(1, 7)]; hands[at(1)] = [c(1, 8), c(1, 'К')]; hands[at(2)] = h; hands[at(3)] = [c(1, 'Т'), c(2, 'К'), c(2, 7)]; if (out) voids[at(3)] = 1 << 2; return K.choose({ ...ex, level, trump: 0, turn, played: [], voids, trick: [{ p: at(0), c: c(2, 'Т') }, { p: at(1), c: opp }], hands }, makeRng(turn), 20); };
     assert.equal(go([c(0, 'К'), c(0, 'В'), c(3, 10)], c(0, 8)), c(0, 'К')); assert.equal(go([c(0, 'Т'), c(3, 10), c(1, 9)], c(2, 8)), c(3, 10)); assert.equal(go([c(0, 10), c(0, 'В'), c(1, 9)], c(2, 8)), c(0, 10)); assert.equal(go([c(0, 'Т'), c(3, 10), c(1, 9)], c(2, 8), true), c(0, 'Т'));
   }
+  // enough points on the table: the jacks, the trump six and the seven of spades are spent; with few points they are kept
+  for (let turn = 0; turn < 4; turn++) for (let level = 1; level < 4; level++) {
+    const at = (k) => (turn + 4 - k) % 4, go = (h, tr, more = {}) => { const n = tr.length, hands = [[], [], [], []], pool = [c(1, 6), c(1, 7), c(1, 8), c(1, 9), c(1, 10), c(1, 'Д'), c(1, 'К'), c(1, 'Т')], voids = [0, 0, 0, 0]; for (let q = 1; q < 4; q++) for (let k = 0; k < h.length - (q <= n ? 1 : 0); k++) hands[at(q)].push(pool.pop()); hands[turn] = h; if (more.out) voids[at(3 - 0) === turn ? 0 : (turn + 1) % 4] = 1 << 2; return K.choose({ ...ex, level, trump: 0, turn, played: tr.slice(), voids, trick: tr.map((x, k) => ({ p: at(n - k), c: x })), hands }, makeRng(turn), 20); };
+    for (const top of [c(1, 'В'), c(0, 6), c(3, 7)]) {
+      assert.equal(go([top, c(3, 6), c(3, 8)], [c(2, 'Т'), c(2, 6), c(2, 10)]), top, 'last, 21 points with the opponents');
+      assert.equal(go([top, c(3, 6), c(3, 8)], [c(2, 'Т'), c(0, 'Т')]), top, 'our ace was trumped');
+      assert.equal(go([top, c(3, 6), c(3, 8)], [c(2, 'Т'), c(2, 6)], { out: 1 }), top, 'guard our ace'); assert.equal(go([top, c(3, 6), c(3, 8)], [c(2, 10), c(2, 6)]), top, 'our ten can be beaten by the ace');
+      assert.notEqual(K.policy({ ...ex, level, trump: 0, turn, played: [], voids: [0, 0, 0, 0], trick: [{ p: at(3), c: c(2, 6) }, { p: at(2), c: c(2, 8) }, { p: at(1), c: c(2, 7) }], hands: Array(4).fill([top, c(3, 6)]) }, makeRng(1)), top, 'no points: keep it');
+    }
+    assert.equal(go([c(0, 'В'), c(0, 9), c(0, 10)], [c(0, 'Т'), c(0, 7), c(1, 10)]), c(0, 'В'), 'following trumps, last, 21 points');
+  }
   // a lead of the seven of spades asks for trumps
   const lead = (h) => K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 7) }], hands: [[], h] }); assert.deepEqual(lead([c(1, 8), c(3, 'К'), c(0, 'В'), c(2, 6)]), [c(1, 8), c(0, 'В')]); assert.equal(lead([c(3, 'К'), c(2, 6)]).length, 2);
   assert.deepEqual(K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 'Т') }], hands: [[], [c(3, 7), c(3, 6), c(1, 9)]] }), [c(3, 6)], 'on a plain spade the seven of spades is not asked for');

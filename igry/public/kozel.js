@@ -46,15 +46,19 @@
     const rich = legal(s).filter((c) => pts(c) && power(s, c, led) < 90), plain = rich.filter((c) => !isTrump(s, c)), from = plain.length ? plain : rich;
     return from.length ? least(from, (c) => -pts(c)) : -1;
   }
-  function help(s) { // out of the led suit: what every level does for its partner, or -1
-    const L = legal(s); if (!s.trick.length || group(s, L[0]) === group(s, s.trick[0].c)) return -1;
-    const f = feed(s); if (f >= 0) return f;
-    const led = group(s, s.trick[0].c), w = winner(s), v = power(s, w.c, led), last = s.trick.length === 3, P = (c) => power(s, c, led);
-    if (s.trick.reduce((a, t) => a + pts(t.c), 0) < 8 || (side(w.p) === side(s.turn) && (last || v !== 10 + ORD[12]))) return -1;
-    const up = L.filter((c) => P(c) > v); if (!up.length) return -1; // points on the table: beat the opponent's trump, or guard our ace
-    const strong = up.filter((c) => P(c) >= 40 + ORD[12]), jacks = strong.filter((c) => P(c) < 100), rich = up.filter((c) => P(c) < 90 && pts(c));
-    if (!last && risky(s)) return strong.length ? least(jacks.length ? jacks : strong, P) : side(w.p) === side(s.turn) ? -1 : least(up, (c) => -P(c));
-    return rich.length ? least(rich, (c) => -pts(c)) : least(up, P);
+  function help(s) { // what every level does for its side when there are points on the table, or -1. Then even a jack, the trump six and the seven of spades are worth spending
+    const L = legal(s); if (!s.trick.length) return -1;
+    const led = group(s, s.trick[0].c), out = group(s, L[0]) !== led, w = winner(s), v = power(s, w.c, led), ours = side(w.p) === side(s.turn), last = s.trick.length === 3, P = (c) => power(s, c, led);
+    if (out) { const f = feed(s); if (f >= 0) return f; }
+    const pot = s.trick.reduce((a, t) => a + pts(t.c), 0), up = L.filter((c) => P(c) > v), rich = up.filter((c) => P(c) < 90 && pts(c)), cheap = () => (rich.length ? least(rich, (c) => -pts(c)) : least(up, P));
+    if (!up.length || pot < 8 || (!out && !(last && !ours && pot >= 10))) return -1;
+    if (last) return ours ? -1 : cheap();
+    const danger = risky(s), strong = up.filter((c) => P(c) >= 40 + ORD[12]);
+    if (ours) { // guard our own card only if it can really be beaten
+      if (v >= 40) return -1; let over = false; for (let r = 4; r < 13; r++) { const x = led * 13 + r; if (group(s, x) === led && P(x) > v && !s.played.includes(x)) over = true; }
+      if (!danger && !over) return -1;
+    }
+    return danger ? (strong.length ? least(strong, P) : ours ? -1 : least(up, (c) => -P(c))) : cheap();
   }
   function policy(s, rng) {
     const L = legal(s), p = s.turn; if (L.length === 1) return L[0];
