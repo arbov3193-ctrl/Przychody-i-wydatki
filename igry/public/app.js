@@ -398,7 +398,9 @@ let sized = 0; addEventListener('resize', () => { fit(); render(); }); addEventL
 
 // ---- the loop: a fixed step
 const STEP = 1 / 60; let last = clock.now(), acc = 0, sec1 = 0;
+let newer = false; // a new version is ready
 function step() {
+  if (newer && !drag && !modal && scr !== 'end') { newer = false; save(); try { sessionStorage.setItem('igry-back', JSON.stringify([scr, setFor, paused])); } catch (e) {} location.reload(); return; }
   if (sized > 0 && (sized -= STEP) <= 0) { fit(); render(); }
   if (modal) return; const due = []; for (const q of queue) if ((q.t -= STEP) <= 0) due.push(q); if (due.length) { queue = queue.filter((q) => !due.includes(q)); due.forEach((q) => q.fn()); }
   const w = scr === 'wheel' && mem.cur.wheel, s = scr === 'sudoku' && mem.cur.sudoku;
@@ -413,7 +415,14 @@ const events = [];
 window.game = { get scene() { return { main: 'title', setup: 'title', end: 'results' }[scr] || (SET[scr] ? 'play' : scr); }, get screen() { return scr; }, get state() { return mem.cur[scr] || { screen: scr }; }, get events() { return events; }, get mem() { return mem; }, press: key, hold() {}, step(n = 1) { for (let i = 0; i < n; i++) step(); } };
 
 fit(); const want = params.get('scene'); if (want === 'figures') scr = 'figures'; render();
+try { const b = JSON.parse(sessionStorage.getItem('igry-back')); sessionStorage.removeItem('igry-back'); if (b && (b[0] === 'setup' || mem.cur[b[0]])) { setFor = b[1]; go(b[0]); if (b[2]) { paused = true; render(); } } } catch (e) {}
 if (params.get('manual') !== '1') { requestAnimationFrame(frame); setInterval(() => { if (!document.hidden && clock.now() - last > 0.1) tick(); }, 50); }
 if (document.fonts) document.fonts.ready.then(() => 0);
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// ---- updates come by themselves: looked for at every opening, taken at once, and the game goes on where it was
+if ('serviceWorker' in navigator && window.isSecureContext && params.get('manual') !== '1') {
+  const sw = navigator.serviceWorker, had = !!sw.controller; let reg = null; const look = () => { if (reg && !document.hidden) reg.update().catch(() => {}); };
+  sw.addEventListener('controllerchange', () => { newer = had; });
+  sw.register('sw.js', { updateViaCache: 'none' }).then((x) => { reg = x; look(); }).catch(() => {});
+  document.addEventListener('visibilitychange', look); addEventListener('online', look); setInterval(look, 600000);
+}
 }
