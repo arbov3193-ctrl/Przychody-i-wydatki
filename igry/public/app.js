@@ -64,25 +64,29 @@ function setup(g) {
   return h + `</div>${btns((cur ? sec('Продолжить', 'go:' + g) : '') + big(cur ? 'Новая игра' : 'Играть', 'new:' + g))}</div>`;
 }
 // ---- main screen
+const TILE = {
+  sudoku: ['Судоку', '5 уровней', '#3a49d6', '#1c2690'], durak: ['Дурак', '6 видов игры', '#0e7a55', '#064a32'], kozel: ['Козёл', '2 на 2, до 12', '#6a2fa3', '#3b1465'], bridge: ['Бридж', 'с партнёром', '#a3235c', '#5c0d31'],
+};
+function tileArt(g, h) {
+  const b = Math.max(56, Math.min(98, (h - 70) / 1.04)), at = (side, x, bt, rot = 0) => `position:absolute;${side}:${x}px;bottom:${bt}px;transform:rotate(${rot}deg)`, gd = [[5, 3, 0], [6, 0, 7], [0, 9, 8]], z = b * 0.5;
+  if (g === 'sudoku') return `<svg class="a" aria-hidden="true" width="${b * 1.2}" height="${b * 1.2}" viewBox="0 0 126 126" style="${at('right', 8, -b * 0.22, -8)}"><rect x="4" y="8" width="120" height="118" rx="12" fill="#141a6b"/><rect width="120" height="118" rx="12" fill="#fff"/>${gd.map((q, y) => q.map((v, x) => `<g transform="translate(${6 + x * 36},${5 + y * 36})"><rect x="1" y="1" width="34" height="34" rx="5" fill="${v === 7 ? '#f7a6f3' : '#e4ecfd'}"/>${v ? `<text x="18" y="27" text-anchor="middle" font-size="26" fill="${v === 7 ? '#8f1488' : '#1b1d6b'}" style="font-family:Cond;font-weight:700">${v}</text>` : ''}</g>`).join('')).join('')}</svg>`;
+  const [who, c1, c2] = { durak: ['mark', 17, 51], kozel: ['gena', 9, 44], bridge: ['roza', 49, 37] }[g];
+  return card(c1, z, at('left', 14, -b * 0.08, -9)) + card(c2, z, at('left', 14 + z * 0.62, -b * 0.12, 8)) + bust(who, b, at('right', 4, -4));
+}
 function main() {
-  const y = Math.round(H * 0.35), k = Math.round((H - y - 104) / 4), top = [y, y + 104, y + 104 + k, y + 104 + 2 * k, y + 104 + 3 * k, H], ws = Math.min(330, y - T - 20), gd = [[5, 3, 0, 0], [6, 0, 7, 1], [0, 9, 8, 0], [8, 0, 0, 6]];
-  const row = (g, i, t, d, bg, art) => `<button class="a" data-a="open:${g}" style="left:0;right:0;width:100%;text-align:left;top:${top[i]}px;height:${top[i + 1] - top[i]}px;background:${bg};overflow:hidden">${art}<span class="a" style="left:20px;top:50%;transform:translateY(-50%);width:160px;padding-bottom:${i === 4 ? 8 : 0}px"><b style="display:block;font-weight:800;font-size:31px;line-height:1.05">${t}</b><span style="display:block;font-size:14px;line-height:1.3;margin-top:4px">${mem.cur[g] ? 'Игра ждёт вас' : d}</span></span></button>`;
-  const sg = `<svg class="a" aria-hidden="true" width="210" height="150" viewBox="0 0 210 150" style="right:-6px;top:-6px"><g transform="translate(38,20) skewX(-14) rotate(5)"><rect x="2" y="9" width="164" height="150" fill="#0b0d3d"/>${gd.map((r, i) => r.map((v, j) => `<g transform="translate(${j * 41},${i * 38})"><rect width="41" height="38" fill="${v === 7 ? '#f7a6f3' : '#fff'}" stroke="#a9b6e6"/>${v ? `<text x="20" y="28" text-anchor="middle" font-size="27" fill="${v === 7 ? '#8f1488' : '#1b1d6b'}" style="font-family:Cond;font-weight:700">${v}</text>` : ''}</g>`).join('')).join('')}</g></svg>`;
-  return `<div class="scr blue">${stage(H, y - 20, T)}${wheel(poster(), ws, `left:-50px;top:${y - ws + 24}px`, 14)}${host(y - T - 40, `right:6px;top:${T + 44}px`)}<h1 class="a" style="left:20px;top:${T + 4}px;font-size:42px">Игры</h1><button class="a" data-a="mute" aria-label="${mem.mute ? 'Включить звук' : 'Выключить звук'}" style="right:12px;top:${T}px;width:44px;height:44px;display:grid;place-items:center">${icon(mem.mute ? 'mute' : 'sound', 28)}</button>
-<button class="a" data-a="open:wheel" data-main style="left:0;right:0;width:100%;text-align:left;top:${y}px;height:104px;background:#0f1150"><span class="a" style="left:20px;top:20px"><b style="display:block;font-weight:800;font-size:35px;line-height:1.02">Колесо чисел</b><span style="display:block;font-size:15px;margin-top:4px">${mem.cur.wheel ? 'Игра ждёт вас' : 'Зажгите все лампочки'}</span></span><span class="a c" style="right:20px;top:-8px;width:110px">${buzzer(110)}<b style="display:block;font-size:18px;margin-top:4px">Играть</b></span></button>`
-    + row('sudoku', 1, 'Судоку', '5 уровней сложности', '#2f3bc0', sg)
-    + row('durak', 2, 'Дурак', '6 видов игры,<br>4 уровня', '#0e7a55', bust('mark', 114, 'position:absolute;right:100px;top:10px') + bust('lena', 120, 'position:absolute;right:2px;top:8px') + card(17, 40, 'position:absolute;right:112px;bottom:-8px;transform:rotate(-12deg)') + card(51, 40, 'position:absolute;right:82px;bottom:-6px;transform:rotate(9deg)'))
-    + row('kozel', 3, 'Козёл', '2 на 2, семёрка пик<br>бьёт всех', '#5d2796', bust('gena', 112, 'position:absolute;right:104px;top:4px') + card(44, 46, 'position:absolute;right:62px;top:24px;transform:rotate(-7deg)') + card(9, 46, 'position:absolute;right:18px;top:28px;transform:rotate(9deg)'))
-    + row('bridge', 4, 'Бридж', 'С партнёром<br>против двоих', '#8d1a4c', bust('roza', 128, 'position:absolute;right:74px;top:6px') + card(37, 52, 'position:absolute;right:48px;top:36px;transform:rotate(-6deg)') + card(49, 52, 'position:absolute;right:12px;top:42px;transform:rotate(10deg)')) + '</div>';
+  const gap = 12, th = Math.max(112, Math.min(158, (C - 104) * 0.225)), g0 = E - 6 - th * 2 - gap, hy = g0 - 98 - 20, ws = Math.min(340, hy - T + 20), hh = Math.min(360, hy - T - 24);
+  const tile = (g, i) => { const [t, d, bg, sh] = TILE[g]; return `<button class="tile" data-a="open:${g}" style="--i:${i + 1};left:${i % 2 ? 201 : 16}px;top:${g0 + (i >> 1) * (th + gap)}px;width:173px;height:${th}px;background:${bg};box-shadow:0 6px 0 ${sh}">${tileArt(g, th)}<b>${t}</b>${mem.cur[g] ? '<em>Продолжить</em>' : `<span>${d}</span>`}</button>`; };
+  return `<div class="scr blue">${stage(H, hy + 30, T)}<div class="a turn" style="left:-58px;top:${hy - ws + 34}px;width:${ws}px;height:${ws}px">${wheel(poster(), ws, 'left:0;top:0', 14)}</div><div class="a bob" style="right:0;top:0;width:200px;height:${hy + 40}px">${host(hh, `right:10px;bottom:${28}px`)}</div><h1 class="a logo" style="left:20px;top:${T + 2}px">${[...'Игры'].map((c, i) => `<span style="--i:${i}">${c}</span>`).join('')}</h1><button class="a" data-a="mute" aria-label="${mem.mute ? 'Включить звук' : 'Выключить звук'}" style="right:12px;top:${T}px;width:44px;height:44px;display:grid;place-items:center">${icon(mem.mute ? 'mute' : 'sound', 28)}</button>
+<button class="tile hero" data-a="open:wheel" data-main style="--i:0;left:16px;top:${hy}px;width:358px;height:98px;background:#fff;color:#10173f;box-shadow:0 6px 0 #7883cf"><b style="font-size:33px">Колесо чисел</b>${mem.cur.wheel ? '<em>Продолжить</em>' : '<span>Зажгите все лампочки</span>'}<i class="a" style="right:14px;top:-18px">${buzzer(112)}</i></button>${Object.keys(TILE).map(tile).join('')}</div>`;
 }
 // ---- the end of a game
 function finish(g, win, title, rows, note) {
-  delete mem.cur[g]; save(); fin = { g, win, title, rows, note }; queue = []; scr = 'end'; win ? snd.win() : snd.lose(); render();
+  delete mem.cur[g]; save(); fin = { g, win, title, rows, note }; queue = []; scr = 'end'; win ? snd.win() : snd.lose(); entering = !calm(); render(); entering = false;
 }
 let fin = { g: 'wheel', win: true, title: '', rows: [], note: '' };
 function end() {
   const f = fin, ph = 22 + f.rows.length * 43 + (f.note ? 34 : 0), py = E - 142 - ph, hh = Math.min(380, py - T - 34), r = makeRng(3), cls = SET[f.g].cls, art = { wheel: () => wheel(poster(), Math.min(290, hh), `left:-30px;top:${T + 64}px`, f.win ? 60 : 20), sudoku: () => wheel(poster(), Math.min(290, hh), `left:-30px;top:${T + 64}px`, 0), kozel: () => bust('gena', 190, `position:absolute;left:10px;top:${py - 200}px`), durak: () => bust('lena', 190, `position:absolute;left:10px;top:${py - 200}px`), bridge: () => bust('roza', 190, `position:absolute;left:10px;top:${py - 200}px`) }[f.g]();
-  const conf = f.win ? `<svg class="a conf" aria-hidden="true" width="390" height="${py + 40}" style="left:0;top:0;pointer-events:none">${Array.from({ length: 46 }, () => `<rect x="${(r() * 380) | 0}" y="${T + r() * (py - T) | 0}" width="${6 + r() * 6 | 0}" height="${10 + r() * 8 | 0}" rx="2" transform="rotate(${r() * 60 - 30 | 0} 195 260)" fill="${['#e23bd6', '#ffe27a', '#ff8a1e', '#fff', '#5fd6c6'][r() * 5 | 0]}"/>`).join('')}</svg>` : '';
+  const conf = f.win ? `<div class="conf">${Array.from({ length: 54 }, () => `<i style="left:${(r() * 380) | 0}px;top:${T + r() * (py - T) | 0}px;width:${6 + r() * 6 | 0}px;height:${10 + r() * 8 | 0}px;background:${['#e23bd6', '#ffe27a', '#ff8a1e', '#fff', '#5fd6c6'][r() * 5 | 0]};--d:${(r() * 0.45).toFixed(2)}s;--r:${r() * 80 - 40 | 0}deg;--x:${r() * 80 - 40 | 0}px"></i>`).join('')}</div>` : '';
   return `<div class="scr ${cls}">${stage(H, py + 20, T, cls === 'red')}${art}${host(hh + 40, `right:-6px;top:${T + 50}px`)}${conf}<h1 class="a" style="left:20px;right:20px;top:${T + 6}px;font-size:38px">${f.title}</h1><div class="panel" style="top:${py}px;height:${ph}px">${f.rows.map(([a, b]) => `<div class="l"><span>${a}</span><b>${b}</b></div>`).join('')}<div style="padding-top:10px;font-weight:600">${f.note || ''}</div></div>${btns(big('Ещё раз', 'new:' + f.g), 68)}${btns((f.win && opt(f.g).level < SET[f.g].g[0][3].length - 1 ? sec('Сложнее', 'harder:' + f.g) : sec('Настройки', 'open:' + f.g)) + sec('Другая игра', 'home'))}</div>`;
 }
 // ==== the wheel ============================================================================
@@ -94,7 +98,7 @@ function wheelScr() {
     const q = c.P.map(([a, b]) => [(a + (c.x - a) * z + 100) * 1.7, (b + (c.y - b) * z + 100) * 1.7]), xs = q.map((p) => p[0]), ys = q.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0, pc = (v, o, d) => ((v - o) / d * 100).toFixed(1) + '%';
     return `<button data-n="${c.n}" aria-label="${c.n}" style="left:${x0.toFixed(1)}px;top:${y0.toFixed(1)}px;width:${w.toFixed(1)}px;height:${h.toFixed(1)}px;clip-path:polygon(${q.map((p) => pc(p[0], x0, w) + ' ' + pc(p[1], y0, h)).join()})"><span style="left:${pc((c.x + 100) * 1.7, x0, w)};top:${pc((c.y + 100) * 1.7, y0, h)}">${c.n}</span></button>`;
   }).join('');
-  return `<div class="scr blue">${stage(H, by - 6, T)}${host(hh, `right:2px;top:${wy + 32 - hh}px`)}<div class="a" style="right:0;width:134px;top:${wy + 26}px;height:300px;background:#0b0d3d;border-top:10px solid #5d6cf0"></div>${head('Колесо чисел')}
+  return `<div class="scr blue">${stage(H, by - 6, T)}<div class="a bob" style="right:0;top:${wy + 32 - hh}px;width:140px;height:${hh}px">${host(hh, 'right:2px;top:0')}</div><div class="a" style="right:0;width:134px;top:${wy + 26}px;height:300px;background:#0b0d3d;border-top:10px solid #5d6cf0"></div>${head('Колесо чисел')}
 <div class="a" style="left:20px;top:${my + 4}px;width:216px;height:98px;padding:8px 16px;border-radius:16px;background:#fff;color:#10173f"><div id="wl" style="font-size:15px"></div><b id="wn" style="display:block;font-weight:800;font-size:58px;line-height:1;white-space:nowrap"></b></div><svg class="a" aria-hidden="true" width="26" height="24" style="left:230px;top:${my + 36}px"><path d="M0 0l26 14L0 24z" fill="#fff"/></svg>
 <div class="a" style="left:4px;top:${wy + 10}px;width:382px;height:382px;border-radius:50%;background:#0b0d3d"></div><div class="a" style="left:4px;top:${wy}px;width:382px;height:382px;border-radius:50%;background:radial-gradient(circle,#fff 0 172px,#3b46c4 173px)">${Array.from({ length: 60 }, (_, k) => `<i class="a" data-l="${k}" style="width:9px;height:9px;border-radius:50%;left:${(186.5 + 182 * Math.sin(k * Math.PI / 30)).toFixed(1)}px;top:${(186.5 - 182 * Math.cos(k * Math.PI / 30)).toFixed(1)}px"></i>`).join('')}</div>
 <div class="a cells n${s.n}" id="cells" style="left:25px;top:${wy + 21}px;width:340px;height:340px">${cells}</div>
@@ -113,6 +117,7 @@ function wheelHit(n) {
   const s = mem.cur.wheel; if (paused || !s) return; const r = Wheel.hit(s, n); if (!r) return;
   if (r === 'miss') { snd.bad(); bad = n; later(0.4, () => { bad = 0; wheelDraw(); }); } else snd.ok(s.next - 2);
   if (r === 'win') return wheelEnd(true); save(); wheelDraw();
+  const cell = app.querySelector(`[data-n="${n}"] span`); if (r === 'miss') pop(cell, [{ translate: '0 0' }, { translate: '-6px 0' }, { translate: '6px 0' }, { translate: '0 0' }], 240); else { pop(cell, [{ scale: 0.5 }, { scale: 1.9 }, { scale: 1 }], 380); pop($('#wn'), [{ translate: '0 26px', opacity: 0 }, { translate: '0 0', opacity: 1 }]); pop($('.bob'), [{ translate: '0 0' }, { translate: '0 -9px' }, { translate: '0 0' }], 300); }
 }
 function wheelEnd(win) {
   const s = mem.cur.wheel, k = wtag(), old = mem.rec[k], best = win && (!old || s.t < old); if (best) mem.rec[k] = Math.round(s.t * 10) / 10;
@@ -134,7 +139,8 @@ function sudokuDid(r) {
   const s = mem.cur.sudoku; shake = 0;
   if (r === 'win' || r === 'lose') { const k = 'sudoku' + s.level, win = r === 'win', old = mem.rec[k], best = win && (!old || s.t < old); if (best) mem.rec[k] = Math.floor(s.t); return finish('sudoku', win, win ? 'Судоку решено!' : 'Три ошибки', [['Уровень', SL[s.level]], ['Время', mmss(s.t)], ['Рекорд', mem.rec[k] ? mmss(mem.rec[k]) : 'пока нет']], win ? (best ? 'Новый рекорд!' : 'Отличная работа') : 'Попробуйте новое поле'); }
   if (r === 'bad') { snd.bad(); shake = 1; msg = 'Эта цифра сюда не подходит'; } else if (r === 'given') msg = 'Эта цифра открыта с начала'; else if (r === 'full') { s.bad = 1; const n = s.v.filter((x, i) => x !== s.sol[i]).length; msg = `Поле заполнено, неверных цифр: ${n}`; snd.bad(); } else { msg = ''; if (r) snd.tap(); }
-  if (r !== 'full' && r !== 'given' && r) s.bad = 0; say(msg); save(); render(); shake = 0;
+  if (r !== 'full' && r !== 'given' && r) s.bad = 0; say(msg); save(); render(); shake = 0; if (r === 'ok' || r === 'bad') pop(app.querySelector('.grid .sel'), [{ scale: 0.55 }, { scale: 1.12 }, { scale: 1 }]);
+  if (r === 'ok') { const v = s.v[s.sel]; if (s.v.filter((x, i) => x === v && x === s.sol[i]).length === 9) [...app.querySelectorAll('.grid .same,.grid .sel')].forEach((e, i) => pop(e, [{ scale: 1 }, { scale: 1.25, background: '#ffe27a' }, { scale: 1 }], 420 + i * 45)); }
 }
 // ==== «Дурак» ===============================================================================
 const CAST = { tema: 'Тёма', lena: 'Лена', mark: 'Марк', roza: 'Роза', gena: 'Гена' };
@@ -146,10 +152,10 @@ function durakScr() {
   const s = mem.cur.durak, me = D.actor(s) === 0, L = me ? D.legal(s) : [], h = sortHand(s), n = h.length, ot = [...Array(s.n).keys()].slice(1), m = ot.length, two = n > 9, cw = two ? 60 : 76;
   const by = E - 60, hy = by - 12 - (two ? 150 : 122), my = hy - 62, ty = T + 176, th = my - ty - 36, bw = [0, 150, 150, 112, 92, 76][m];
   const slot = 390 / m, people = ot.map((p, i) => { const x = slot * i + slot / 2, w = Math.min(slot - 6, 124); return bust(s.who[p], bw, `position:absolute;left:${x - bw / 2}px;top:${ty - 8 - bw * 0.87}px;${s.out[p] ? 'opacity:.45' : ''}`); }).join('');
-  const plates = ot.map((p, i) => { const x = slot * i + slot / 2, w = Math.min(slot - 6, 124), k = s.hands[p].length, on = D.actor(s) === p; return `<div class="plate ${on ? 'on' : ''}" style="left:${x - w / 2}px;width:${w}px;top:${ty - 20}px"><b>${nm(s, p)}${D.mate(s, 0, p) ? ' с вами' : ''}</b><span>${s.out[p] ? 'без карт' : k + pl(k, ' карта', ' карты', ' карт')}</span></div>` + (m < 4 && !s.out[p] ? `<div class="a" style="left:${x - (24 + (Math.min(k, 6) - 1) * 13) / 2}px;top:${ty + 28}px;display:flex">${Array.from({ length: Math.min(k, 6) }, (_, j) => back(24, j ? 'margin-left:-11px' : '')).join('')}</div>` : ''); }).join('');
+  const plates = ot.map((p, i) => { const x = slot * i + slot / 2, w = Math.min(slot - 6, 124), k = s.hands[p].length, on = D.actor(s) === p; return `<div data-seat="${p}" class="plate ${on ? 'on' : ''}" style="left:${x - w / 2}px;width:${w}px;top:${ty - 20}px"><b>${nm(s, p)}${D.mate(s, 0, p) ? ' с вами' : ''}</b><span>${s.out[p] ? 'без карт' : k + pl(k, ' карта', ' карты', ' карт')}</span></div>` + (m < 4 && !s.out[p] ? `<div class="a" style="left:${x - (24 + (Math.min(k, 6) - 1) * 13) / 2}px;top:${ty + 28}px;display:flex">${Array.from({ length: Math.min(k, 6) }, (_, j) => back(24, j ? 'margin-left:-11px' : '')).join('')}</div>` : ''); }).join('');
   const N = s.table.length, small = N > 3, pw = N > 3 ? 48 : N > 2 ? 54 : 66, cx = 258, cyc = ty + (m < 4 ? 66 : 42) + (th - (m < 4 ? 78 : 60)) / 2, cols = small ? 3 : Math.max(N, 1), gapx = small ? 74 : N > 2 ? 76 : 100, ph = pw * 1.42 + 18, rows = small ? 2 : 1;
-  const pairs = s.table.map((t, i) => { const x = cx + ((i % cols) - (cols - 1) / 2) * gapx - (pw + 16) / 2, y = cyc + (((i / cols) | 0) - (rows - 1) / 2) * (ph + 2) - ph / 2, hot = s.k === 5 && sel === 't' + i; return `<button class="a" data-a="pair:${i}" ${s.k === 5 && !s.over ? '' : 'disabled'} aria-label="Карты на столе ${i + 1}" style="left:${x}px;top:${y}px;width:${pw + 16}px;height:${ph}px;${hot ? 'outline:3px solid #ff8a1e;outline-offset:4px;border-radius:8px' : ''}"><span class="a ${fresh === t.a ? 'new' : ''}" style="left:0;top:0">${card(t.a, pw)}</span>${t.d !== null ? `<span class="a" style="left:14px;top:16px;transform:rotate(8deg)"><span class="${fresh === t.d ? 'new' : ''}" style="display:block">${card(t.d, pw)}</span></span>` : ''}</button>`; }).join('');
-  const dy = cyc - 50, deck = s.deck.length ? `${s.trump === D.suit(s.tcard) ? card(s.tcard, 48, `position:absolute;left:58px;top:${dy}px;transform:rotate(-90deg)`) : ''}${s.deck.length > 1 ? back(48, `position:absolute;left:30px;top:${dy + 4}px`) + back(48, `position:absolute;left:30px;top:${dy}px`) : ''}` : '';
+  const pairs = s.table.map((t, i) => { const x = cx + ((i % cols) - (cols - 1) / 2) * gapx - (pw + 16) / 2, y = cyc + (((i / cols) | 0) - (rows - 1) / 2) * (ph + 2) - ph / 2, hot = s.k === 5 && sel === 't' + i; return `<button class="a" data-a="pair:${i}" ${s.k === 5 && !s.over ? '' : 'disabled'} aria-label="Карты на столе ${i + 1}" style="left:${x}px;top:${y}px;width:${pw + 16}px;height:${ph}px;${hot ? 'outline:3px solid #ff8a1e;outline-offset:4px;border-radius:8px' : ''}"><span class="a" data-fly="${t.a}" style="left:0;top:0">${card(t.a, pw)}</span>${t.d !== null ? `<span class="a" style="left:14px;top:16px;transform:rotate(8deg)"><span data-fly="${t.d}" style="display:block">${card(t.d, pw)}</span></span>` : ''}</button>`; }).join('');
+  const dy = cyc - 50, deck = s.deck.length ? `${s.trump === D.suit(s.tcard) ? card(s.tcard, 48, `position:absolute;left:58px;top:${dy}px;transform:rotate(-90deg)`) : ''}${s.deck.length > 1 ? back(48, `position:absolute;left:30px;top:${dy + 4}px`) + `<span class="a" data-deck style="left:30px;top:${dy}px">${back(48)}</span>` : ''}` : '';
   const row = (a, y) => { const k = a.length, step = Math.min(cw - (k > 5 ? 0 : 2), (366 - cw) / Math.max(1, k - 1)), x0 = 195 - (step * (k - 1) + cw) / 2; return a.map((c, i) => { const ok = L.some((q) => q.c === c), rot = two ? 0 : (i - (k - 1) / 2) * Math.min(4, 24 / k), arc = two ? 0 : Math.abs(i - (k - 1) / 2) ** 2 * 1.6; return `<button data-a="pick:${c}" aria-label="${cname(c)}" aria-pressed="${sel === c}" ${me && !ok ? 'class="dim"' : ''} style="left:${x0 + i * step}px;top:${y + Math.min(arc, 16)}px;transform:translateY(${sel === c ? -18 : 0}px) rotate(${rot}deg)">${card(c, cw)}</button>`; }).join(''); };
   const half = Math.ceil(n / 2), hand = two ? row(h.slice(0, half), hy) + row(h.slice(half), hy + 58) : row(h, hy + 8);
   const [t1, t2, bs] = durakSay(s, L);
@@ -177,14 +183,14 @@ function durakRun() { // moves the table on until it is the player's turn
   busy = true; later(s.out[0] ? 0.25 : tune.ai_pause, () => { busy = false; const m = D.choose(s, rng); durakDo(p, m); });
 }
 function durakDo(p, m) {
-  const s = mem.cur.durak, name = nm(s, p); D.apply(s, m); fresh = m.c; if (p === 0 || !s.hands[0].includes(sel)) sel = null;
+  const s = mem.cur.durak, name = nm(s, p); if (m.c !== undefined) launch(m.c, p); D.apply(s, m); fresh = m.c; if (p === 0 || !s.hands[0].includes(sel)) sel = null;
   msg = p === 0 ? '' : m.t === 'take' ? `${name} берёт карты` : m.t === 'pass' ? `${name}: ${s.taking ? 'хватит' : 'бито'}` : m.t === 'transfer' ? `${name} переводит на ${s.def ? { Тёма: 'Тёму', Лена: 'Лену', Марк: 'Марка', Роза: 'Розу', Гена: 'Гену' }[nm(s, s.def)] : 'вас'}` : m.t === 'beat' ? `${name} отбивает` : s.table.length > 1 ? `${name} подкидывает` : `Ходит ${name}`;
   m.c === undefined ? snd.tap() : snd.card(); say(msg);
   if (m.cheat) for (let q = 1; q < s.n; q++) if (q !== p && !D.mate(s, q, p) && !s.out[q] && rng() < (p ? 0.12 : [0.25, 0.4, 0.55, 0.7][s.level])) { busy = true; later(0.8, () => { busy = false; const i = s.table.findIndex((t) => t.d === m.c || t.a === m.c); if (i >= 0) { D.accuse(s, q, i); snd.bad(); say(p ? `${nm(s, q)} ловит обман: ${name} берёт две карты` : `${nm(s, q)} ловит вас: карта вернулась, плюс две из колоды`); } save(); render(); durakRun(); }); break; }
   save(); render(); durakRun();
 }
 function durakEnd() {
-  const s = mem.cur.durak, d = s.def, took = D.end(s); fresh = null; sel = null; snd.card();
+  const s = mem.cur.durak, d = s.def; gather(s.taking ? d : null); const took = D.end(s); fresh = null; sel = null; snd.card();
   if (s.over) { const lost = s.over.lost, me = lost.includes(0), draw = !lost.length, st = (mem.stat.durak ||= { w: 0, n: 0 }); st.n++; if (!me && !draw) st.w++; return finish('durak', !me && !draw, draw ? 'Ничья' : me ? 'Вы в дураках' : 'Вы не дурак!', [['Вид игры', SET.durak.g[1][3][s.k][0]], ['Дурак', draw ? 'никто' : lost.map((p) => nm(s, p)).join(' и ')], ['Ваши победы', `${st.w} из ${st.n}`]], LV[s.level][0] + ' за столом'); }
   say(took ? `${nm(s, d)} ${d ? 'забирает' : 'забираете'} карты` : 'Бито'); save(); render(); durakRun();
 }
@@ -198,12 +204,12 @@ function kozelScr() {
   const me = kMine(s), L = me ? Kozel.legal(s) : [], h = kSort(s), by = E - 60, hy = by - 126, my = hy - 54, ty = T + 160, th = my - ty - 32, bw = 100, z = Math.min(1.1, (th - 74) / 150), cy = ty + th - 158 * z - 14;
   const at = [[195 - 27 * z, 80 * z], [195 - 93 * z, 40 * z], [195 - 27 * z, 0], [195 + 39 * z, 40 * z]], win = s.trick.length ? Kozel.winner(s).c : -1;
   const people = [1, 2, 3].map((p) => bust(s.who[p], bw, `position:absolute;left:${[0, 65, 195, 325][p] - bw / 2}px;top:${ty - 8 - bw * 0.87}px`)).join('');
-  const plates = [1, 2, 3].map((p) => `<div class="plate ${s.trick.length < 4 && s.turn === p ? 'on' : ''}" style="left:${[0, 65, 195, 325][p] - 60}px;width:120px;top:${ty - 20}px"><b>${kn(s, p)}</b><span>${p === 2 ? 'партнёр' : 'соперник'}</span></div>`).join('');
-  const tk = s.trick.map((t) => `<span class="a" style="left:${at[t.p][0]}px;top:${cy + at[t.p][1]}px;transform:rotate(${[0, -7, 0, 7][t.p]}deg);${t.c === win ? 'outline:3px solid #ffb31f;outline-offset:1px;border-radius:9px' : ''}"><span class="${fresh === t.c ? 'new' : ''}" style="display:block">${card(t.c, 54 * z)}</span></span>`).join('');
+  const plates = [1, 2, 3].map((p) => `<div data-seat="${p}" class="plate ${s.trick.length < 4 && s.turn === p ? 'on' : ''}" style="left:${[0, 65, 195, 325][p] - 60}px;width:120px;top:${ty - 20}px"><b>${kn(s, p)}</b><span>${p === 2 ? 'партнёр' : 'соперник'}</span></div>`).join('');
+  const tk = s.trick.map((t) => `<span class="a" style="left:${at[t.p][0]}px;top:${cy + at[t.p][1]}px;transform:rotate(${[0, -7, 0, 7][t.p]}deg);${t.c === win ? 'outline:3px solid #ffb31f;outline-offset:1px;border-radius:9px' : ''}"><span data-fly="${t.c}" style="display:block">${card(t.c, 54 * z)}</span></span>`).join('');
   const cw = 68, k = h.length, step = Math.min(cw + 2, (370 - cw) / Math.max(1, k - 1)), x0 = 195 - (step * (k - 1) + cw) / 2;
   const hand = h.map((c, i) => `<button data-a="pick:${c}" aria-label="${cname(c)}" aria-pressed="${sel === c}" class="${me && !L.includes(c) ? 'dim' : ''}" style="left:${x0 + i * step}px;top:${hy + 14}px;transform:translateY(${sel === c ? -16 : 0}px)">${card(c, cw)}</button>`).join('');
   return `<div class="scr blue">${stage(H, ty + 80, T)}${head('Козёл', `<span style="font-size:15px">Штраф ${s.fine[0]} : ${s.fine[1]}</span>`)}${people}${table(ty, th, '#128a5f', '#0b5c40')}${plates}
-<div class="a" style="left:22px;top:${ty + th / 2 - 34}px;font-size:14px">Козырь<div style="background:#fff;border-radius:6px;padding:4px;width:32px;margin-top:3px">${suit(s.trump, 24)}</div></div><div class="a" style="left:22px;top:${ty + th - 74}px;font-size:14px">Мы<br><b style="font-size:28px;line-height:1">${s.pts[0]}</b></div><div class="a" style="right:22px;text-align:right;top:${ty + th - 74}px;font-size:14px">Они<br><b style="font-size:28px;line-height:1">${s.pts[1]}</b></div>${tk}
+<div class="a" style="left:22px;top:${ty + th / 2 - 34}px;font-size:14px">Козырь<div style="background:#fff;border-radius:6px;padding:4px;width:32px;margin-top:3px">${suit(s.trump, 24)}</div></div><div class="a" style="left:22px;top:${ty + th - 74}px;font-size:14px">Мы<br><b data-pts="0" style="display:inline-block;font-size:28px;line-height:1">${s.pts[0]}</b></div><div class="a" style="right:22px;text-align:right;top:${ty + th - 74}px;font-size:14px">Они<br><b data-pts="1" style="display:inline-block;font-size:28px;line-height:1">${s.pts[1]}</b></div>${tk}
 <div class="a c" style="left:12px;right:12px;top:${my}px"><b style="font-size:22px;line-height:1.15;display:block">${me ? (s.trick.length ? 'Ваш ход' : 'Ходите первым') : s.trick.length > 3 ? 'Взятка' : `Ходит ${kn(s, s.turn)}`}</b><span style="font-size:15px">${msg || (me && s.trick.length && L.length < k ? (Kozel.isTrump(s, s.trick[0].c) ? 'Нужен козырь' : `Нужны ${['трефы', 'бубны', 'черви', 'пики'][(s.trick[0].c / 13) | 0]}`) : '')}</span></div><div class="hand">${hand}</div>${btns(big(me && L.includes(sel) ? 'Сыграть ' + cpic(sel) : 'Выберите карту', 'kplay', me && L.includes(sel) ? '' : 'disabled'))}</div>`;
 }
 function kozelScore(s) {
@@ -212,11 +218,11 @@ function kozelScore(s) {
 }
 function kozelRun() {
   const s = mem.cur.kozel; if (!s || scr !== 'kozel' || busy || s.res) return;
-  if (s.trick.length === 4) { busy = true; later(tune.bout_pause, () => { busy = false; const { w, v } = Kozel.sweep(s); fresh = null; say(`${w % 2 ? 'Взяли они' : 'Взяли мы'}, ${v} ${pl(v, 'очко', 'очка', 'очков')}`); w % 2 ? snd.tap() : snd.ok(s.taken[0]); if (Kozel.over(s)) { Kozel.settle(s); msg = ''; s.res.lost === 0 ? snd.lose() : snd.win(); } save(); render(); kozelRun(); }); return; }
+  if (s.trick.length === 4) { busy = true; later(tune.bout_pause, () => { busy = false; gather(Kozel.winner(s).p); const { w, v } = Kozel.sweep(s); fresh = null; say(`${w % 2 ? 'Взяли они' : 'Взяли мы'}, ${v} ${pl(v, 'очко', 'очка', 'очков')}`); w % 2 ? snd.tap() : snd.ok(s.taken[0]); if (Kozel.over(s)) { Kozel.settle(s); msg = ''; s.res.lost === 0 ? snd.lose() : snd.win(); } save(); render(); award(w % 2, v); kozelRun(); }); return; }
   if (kMine(s)) { const L = Kozel.legal(s); if (!L.includes(sel)) sel = L.length === 1 ? L[0] : null; render(); return; }
   busy = true; later(tune.ai_pause, () => { busy = false; kozelCard(s, Kozel.choose(s, rng)); });
 }
-function kozelCard(s, c) { fresh = c; sel = null; msg = ''; $('#live').textContent = `${kn(s, s.turn)}: ${cname(c)}`; Kozel.play(s, c); snd.card(); save(); render(); kozelRun(); }
+function kozelCard(s, c) { launch(c, s.turn); fresh = c; sel = null; msg = ''; $('#live').textContent = `${kn(s, s.turn)}: ${cname(c)}`; Kozel.play(s, c); snd.card(); save(); render(); kozelRun(); }
 function kozelNext(s) {
   if (!Kozel.done(s)) { Kozel.deal(s, rng); msg = ''; sel = null; save(); render(); return kozelRun(); }
   const win = s.fine[0] < s.fine[1], st = (mem.stat.kozel ||= { w: 0, n: 0 }); st.n++; if (win) st.w++;
@@ -234,7 +240,7 @@ function bridgeDeal(m) {
 }
 const ourTurn = (m) => (m.phase === 'bid' ? B.status(m.a).turn === 0 : m.phase === 'pick' ? m.decl % 2 === 0 : m.phase === 'play' && m.g.trick.length < 4 && (m.g.turn === 0 || (m.g.turn === 2 && m.k.decl % 2 === 0)));
 const three = (y, w = 98) => bust('mark', w, `position:absolute;left:6px;top:${y + 6}px`) + bust('roza', w + 6, `position:absolute;left:${195 - w / 2 - 3}px;top:${y}px`) + bust('tema', w, `position:absolute;left:${384 - w}px;top:${y + 6}px`);
-const plate3 = (y, sub, turn) => [1, 2, 3].map((p) => `<div class="plate ${turn === p ? 'on' : ''}" style="left:${[0, 6, 144, 282][p]}px;width:102px;top:${y}px"><b>${SEAT[p]}</b><span>${sub[p]}</span></div>`).join('');
+const plate3 = (y, sub, turn) => [1, 2, 3].map((p) => `<div data-seat="${p}" class="plate ${turn === p ? 'on' : ''}" style="left:${[0, 6, 144, 282][p]}px;width:102px;top:${y}px"><b>${SEAT[p]}</b><span>${sub[p]}</span></div>`).join('');
 function cards13(h, y, fn) { const a = h.length > 7 ? [h.slice(0, Math.ceil(h.length / 2)), h.slice(Math.ceil(h.length / 2))] : [[], h]; return a.map((r, j) => r.map((c, i) => fn(c, 195 - (r.length * 52 - 2) / 2 + i * 52, y + j * 74)).join('')).join(''); }
 const cols = (h, room, y, w = 52, tr = 3) => { const g = [3, 2, 1, 0].sort((a, b) => (b === tr) - (a === tr) || b - a).map((s) => h.filter((c) => D.suit(c) === s)).filter((x) => x.length), ch = Math.round(w * 1.42), step = Math.max(w * 0.38, Math.min(18, (room - ch) / Math.max(1, ...g.map((q) => q.length - 1)))); return `<div class="a" style="left:0;right:0;top:${y}px;display:flex;justify-content:center;gap:12px">${g.map((q) => `<div>${q.map((c, i) => card(c, w, i ? `margin-top:${step - ch}px` : '')).join('')}</div>`).join('')}</div>`; };
 function bridgeScr() { const m = mem.cur.bridge; return m.phase === 'score' ? bridgeScore(m) : m.phase === 'play' ? bridgePlay(m) : bridgeBid(m); }
@@ -252,7 +258,7 @@ ${btns((pick ? '' : sec('Пас', 'bid:0', mine ? '' : 'disabled') + (dbl && min
 }
 function bridgePlay(m) {
   const g = m.g, k = m.k, own = k.decl % 2 === 0, mine = ourTurn(m), who = mine && g.turn === 2 ? 2 : 0, L = mine ? B.legal(g) : [], shown = g.played.length > 0 || m.kind === 2, dum = shown ? (own ? 2 : g.dummy) : -1, by = E - 60, hy = by - 158, my = hy - 30, ty = T + 126, th = my - ty - 34, need = k.level + 6, we = g.won[0], they = g.won[1];
-  const z = th < 270 ? 0.8 : 1, at = [[195 - 27 * z, 84 * z], [195 - 89 * z, 40 * z], [195 - 27 * z, 0], [195 + 35 * z, 40 * z]], cy = ty + th - 161 * z - 17, tk = g.trick.map((t) => `<span class="a" style="left:${at[t.p][0]}px;top:${cy + at[t.p][1]}px;transform:rotate(${[0, -7, 0, 7][t.p]}deg)"><span class="${fresh === t.c ? 'new' : ''}" style="display:block">${card(t.c, 54 * z)}</span></span>`).join('');
+  const z = th < 270 ? 0.8 : 1, at = [[195 - 27 * z, 84 * z], [195 - 89 * z, 40 * z], [195 - 27 * z, 0], [195 + 35 * z, 40 * z]], cy = ty + th - 161 * z - 17, tk = g.trick.map((t) => `<span class="a" style="left:${at[t.p][0]}px;top:${cy + at[t.p][1]}px;transform:rotate(${[0, -7, 0, 7][t.p]}deg)"><span data-fly="${t.c}" style="display:block">${card(t.c, 54 * z)}</span></span>`).join('');
   const h = g.hands[who], tr = k.strain < 4 ? k.strain : 3, sub = SEAT.map((_, p) => (p === g.dummy ? 'стол' : p === k.decl ? 'играет' : g.hands[p].length + pl(g.hands[p].length, ' карта', ' карты', ' карт')));
   return `<div class="scr red">${stage(H, ty + 40, T, 1)}${head(`Контракт ${sym(B.bid(k.level, k.strain), 22, 1)}${k.dbl > 1 ? (k.dbl > 2 ? ' ××' : ' ×') : ''}`)}${three(T + 46, 92)}${table(ty, th, '#a32a60', '#6b0f38', 470)}${dum >= 0 ? cols(g.hands[dum], cy + at[1][1] - ty - 36, ty + 38, 46 - 30 * (1 - z), tr) : ''}${plate3(ty - 14, sub, g.trick.length > 3 ? -1 : g.turn)}
 <div class="a" style="left:22px;top:${ty + th - 78}px;font-size:14px">Наши<br><b style="font-size:28px;line-height:1">${we}</b>${own ? ` из ${need}` : ''}</div><div class="a" style="right:22px;text-align:right;top:${ty + th - 78}px;font-size:14px">Их<br><b style="font-size:28px;line-height:1">${they}</b>${own ? '' : ` из ${need}`}</div>${tk}${mine && who === 0 ? `<div class="a" style="left:${at[0][0]}px;top:${cy + at[0][1]}px;width:${54 * z}px;height:${77 * z}px;border:2px dashed #fff;border-radius:8px;display:grid;place-items:center;font-size:14px">Вы</div>` : ''}
@@ -277,7 +283,7 @@ function bridgeTip(m) {
 function bridgeRun(tip = true) {
   const m = mem.cur.bridge; if (!m || scr !== 'bridge' || busy) return;
   if (m.phase === 'score') return;
-  if (m.phase === 'play' && m.g.trick.length === 4) { busy = true; later(tune.bout_pause, () => { busy = false; const w = B.sweep(m.g); fresh = null; say(w % 2 ? 'Взятка соперников' : 'Взятка наша'); w % 2 ? snd.tap() : snd.ok(m.g.won[0]); if (B.over(m.g)) return bridgeDone(m); save(); render(); bridgeRun(); }); return; }
+  if (m.phase === 'play' && m.g.trick.length === 4) { busy = true; later(tune.bout_pause, () => { busy = false; gather(B.winner(m.g.trick, m.g.trump).p); const w = B.sweep(m.g); fresh = null; say(w % 2 ? 'Взятка соперников' : 'Взятка наша'); w % 2 ? snd.tap() : snd.ok(m.g.won[0]); if (B.over(m.g)) return bridgeDone(m); save(); render(); bridgeRun(); }); return; }
   if (ourTurn(m)) {
     if (m.phase === 'play') { const L = B.legal(m.g); if (!L.includes(sel)) sel = L.length === 1 ? L[0] : null; }
     if (m.phase === 'bid') { const st = B.status(m.a); let b = B.bid(m.pick.l, m.pick.s); if (b <= st.top) { b = Math.min(35, st.top + 1); m.pick = { l: B.lev(b), s: B.str(b) }; } }
@@ -297,7 +303,7 @@ function bridgeCall(m, c) {
   $('#live').textContent = `${SEAT[p]}: ${c === 0 ? 'пас' : c < B.X ? words(B.lev(c), B.str(c)) : 'контра'}`; save(); render(); bridgeRun();
 }
 function bridgeStart(m, k) { m.k = k; m.g = B.start(m.hands, k); m.phase = 'play'; sel = null; say(`Контракт ${words(k.level, k.strain)}, играет ${SEAT[k.decl]}`); save(); render(); bridgeRun(false); if (ourTurn(m) && m.kind === 3) { say(bridgeTip(m)); render(); } }
-function bridgeCard(m, c) { fresh = c; sel = null; msg = ''; B.play(m.g, c); snd.card(); save(); render(); bridgeRun(); }
+function bridgeCard(m, c) { launch(c, m.g.turn); fresh = c; sel = null; msg = ''; B.play(m.g, c); snd.card(); save(); render(); bridgeRun(); }
 function bridgeDone(m) {
   const k = m.k, sd = k.decl % 2, tr = m.g.won[sd], r = B.score(k, tr, m.vul[sd]); m.res = { k, tricks: tr, ns: sd ? -r.total : r.total };
   if (m.kind === 0 || m.kind === 3) { // rubber: below the line towards a game, everything else above
@@ -323,25 +329,72 @@ const HELP = {
   kozel: ['Карту можно вытащить на стол пальцем или нажать дважды.', 'Вы с партнёром против двоих. Колода 36 карт, по 9 каждому. Наберите взятками больше 60 очков из 120.', 'Старшинство: 7 пик бьёт всё, даже если пики не козырь. За ней козырная шестёрка, потом вальты: крести, пик, червей, бубей. Потом остальные козыри: туз, 10, король, дама, 9, 8, 7.', 'Простая карта бьёт только свою масть: туз, 10, король, дама, 9, 8, 7, 6. Любой козырь бьёт любую простую карту.', 'Кладите карту той же масти, на козырь козырь. Козырями считаются и 7 пик, и все вальты: зашли с 7 пик, значит все кладут козыри.', 'Нечем ответить: кладите любую. Бить козырем не обязательно, можно подкинуть очки партнёру.', 'Очки: туз 11, десятка 10, король 4, дама 3, валет 2, остальные 0.', 'Проигравшие сдачу получают 2 штрафных, а если набрали меньше 31, то 4. При 60 на 60 следующая сдача идёт вдвойне. Кто дошёл до 12, тот козёл.'],
   bridge: ['Карту можно вытащить на стол пальцем или нажать дважды.', 'Вы Юг, партнёр Север. Туз 4 очка, король 3, дама 2, валет 1.', 'Торговля: заявка обещает взять 6 взяток плюс число в ней. Масть станет козырем, БК значит без козыря. Каждая заявка выше прошлой, три паса кончают торговлю.', 'На гейм паре нужно около 25 очков: 3 БК, 4 черви или пики, 5 треф или бубен.', 'Розыгрыш: в масть ходить обязательно, взятку берёт старшая карта или козырь. Если играет ваша пара, вы ходите и за партнёра.', 'Роббер: 100 очков под чертой дают гейм, два гейма выигрывают роббер. Спортивный: ту же сдачу играет компьютер за другим столом.', 'Мини-бридж: торговли нет, контракт назначает сторона, где больше очков.', 'Натуральная: 1 БК 12–14 очков, старшая от 4 карт. Стандарт: 1 БК 15–17, старшая от 5. Польский клуб: 1 трефа 12–14 ровно или сильная. Точный клуб: 1 трефа 16+.'],
 };
-const menuBox = () => `<div class="modal" role="dialog" aria-label="Меню"><div><h1>${SET[scr].name}</h1><button class="big" data-a="close" data-main>Продолжить</button>${[['Правила', 'help'], ['Начать заново', 'new:' + scr], ['Сменить уровень и вид', 'back'], [mem.mute ? 'Включить звук' : 'Выключить звук', 'mute'], ['Все игры', 'home']].map(([t, a]) => `<button class="sec" data-a="${a}">${t}</button>`).join('')}<p style="margin:16px 0 0;text-align:center">При выходе игра сохранится</p></div></div>`;
-const helpBox = () => (modal === 'menu' ? menuBox() : modal ? `<div class="modal" role="dialog" aria-label="Правила"><div><h1>${SET[modal].name}</h1>${HELP[modal].map((p) => `<p>${p}</p>`).join('')}<button class="big" data-a="close" data-main>Понятно</button></div></div>` : '');
+const menuBox = () => {
+  const m = mem.cur[scr], note = { wheel: () => `Найдено ${m.next - 1} из ${m.n}`, sudoku: () => `${SL[m.level]}, осталось ${m.v.filter((x) => !x).length}`, durak: () => DN[m.k], kozel: () => `Штраф ${m.fine[0]} : ${m.fine[1]}`, bridge: () => `Сдача ${m.n}` }[scr]();
+  const pic = { wheel: () => host(150, 'left:14px;bottom:-54px'), sudoku: () => host(150, 'left:14px;bottom:-54px'), durak: () => bust(m.who[1], 96), kozel: () => bust('gena', 96), bridge: () => bust('roza', 96) }[scr]();
+  return `<div class="modal menu" role="dialog" aria-label="Меню"><div><div class="mtop ${SET[scr].cls}"><div class="mpic">${pic}</div><h1>${SET[scr].name}</h1><span>${note}</span></div><button class="big" data-a="close" data-main>Продолжить</button><div class="mgrid">${[['Правила', 'help', 'help'], ['Начать заново', 'new:' + scr, 'again'], ['Уровень и вид', 'back', 'tune'], [mem.mute ? 'Звук выключен' : 'Звук включён', 'mute', mem.mute ? 'mute' : 'sound']].map(([t, a, ic], i) => `<button data-a="${a}" style="--i:${i}">${icon(ic, 30)}${t}</button>`).join('')}</div><button class="mall" data-a="home">${icon('home', 24)}Все игры</button></div></div>`;
+};
+const helpBox = () => (modal === 'menu' ? menuBox() : modal ? `<div class="modal rules" role="dialog" aria-label="Правила"><div><h1>${SET[modal].name}</h1>${HELP[modal].map((p) => `<p>${p}</p>`).join('')}<button class="big" data-a="close" data-main>Понятно</button></div></div>` : '');
+
+// ---- motion. Every redraw makes new elements, so a flight is kept here by card and picked up again by the clock
+const still = matchMedia('(prefers-reduced-motion: reduce)'), calm = () => still.matches || (params.get('manual') === '1' && params.get('anim') !== '1');
+const flights = new Map(), now = () => performance.now(); let spots = new Map(), handOf = '', pulled = null;
+const mid = (q) => { const r = q.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width }; };
+const seatAt = (p) => { const e = p && app.querySelector(`[data-seat="${p}"]`); return e ? mid(e) : { x: innerWidth / 2, y: innerHeight * 0.9, w: 60 }; };
+function launch(c, p) { if (calm()) return; const own = app.querySelector(`[data-a="pick:${c}"]`), from = pulled || (own ? mid(own) : seatAt(p)); pulled = null; flights.clear(); flights.set(c, { from, t: now(), ms: own ? 230 : 330 }); }
+function glide(el, from, ms, since = 0, delay = 0) { // from another place to where the element stands
+  const to = mid(el), k = app.getBoundingClientRect().width / 390, dx = (from.x - to.x) / k, dy = (from.y - to.y) / k; if (Math.abs(dx) + Math.abs(dy) < 1.5) return;
+  const a = el.animate([{ translate: `${dx}px ${dy}px`, scale: from.w ? Math.max(0.4, Math.min(1.5, from.w / to.w)) : 1 }, { translate: '0 0', scale: 1 }], { duration: ms, delay, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.25,1)' }); a.currentTime = since;
+}
+function motion() { // after a redraw: table cards in flight, cards new in the hand, cards that moved over
+  if (calm()) return; const who = scr + (scr === 'bridge' && mem.cur.bridge.g ? mem.cur.bridge.g.turn === 2 && ourTurn(mem.cur.bridge) : ''), old = handOf === who ? spots : new Map(), hand = [...app.querySelectorAll('.hand [data-a^="pick:"]')], next = new Map(), t = now();
+  const rest = new Map(hand.map((e) => [e, mid(e)])), src = app.querySelector('[data-deck]'); let n = 0;
+  if (!hand.length && scr === handOf.slice(0, scr.length)) { spots = new Map(); }
+  for (const e of hand) {
+    const c = +e.dataset.a.slice(5), o = old.get(c), at = rest.get(e); next.set(c, { ...at, born: o ? o.born : t, wait: o ? o.wait : 0, src: o ? o.src : null }); const me = next.get(c);
+    if (!o && (scr !== 'bridge' || handOf.slice(0, 6) !== 'bridge')) { me.src = src ? mid(src) : { x: innerWidth / 2, y: innerHeight * 0.45, w: at.w * 0.7 }; me.wait = n++ * 38; }
+    if (me.src && t - me.born < 300 + me.wait) glide(e, me.src, 300, t - me.born, me.wait); else if (o) glide(e, { x: o.x, y: o.y }, 170);
+  }
+  if (n > 4 && !old.size) deal(src ? mid(src) : { x: innerWidth / 2, y: innerHeight * 0.45, w: 44 });
+  spots = next; handOf = who;
+  for (const e of app.querySelectorAll('[data-fly]')) { const f = flights.get(+e.dataset.fly); if (f && t - f.t < f.ms) glide(e, f.from, f.ms, t - f.t); }
+}
+function deal(from) { // backs go round the table to the other players while your cards come to you
+  const fx = $('#fx'), k = app.getBoundingClientRect().width / 390, w = 40 * k; let i = 0;
+  for (let n = 0; n < 4; n++) for (const e of app.querySelectorAll('[data-seat]')) {
+    const to = mid(e), b = document.createElement('div'); b.innerHTML = back(w); b.style.cssText = `position:absolute;left:${from.x - w / 2}px;top:${from.y - w * 0.7}px`; fx.append(b);
+    b.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${(to.x - from.x) * 0.85}px,${(to.y - from.y) * 0.85}px) rotate(300deg) scale(.8)`, opacity: 1, offset: 0.8 }, { transform: `translate(${to.x - from.x}px,${to.y - from.y}px) rotate(360deg) scale(.5)`, opacity: 0 }], { duration: 380, delay: i++ * 34, easing: 'cubic-bezier(.3,.6,.4,1)', fill: 'both' }).onfinish = () => b.remove();
+  }
+}
+function award(side, v) { // the points of a trick fly to the score they belong to
+  const e = app.querySelector(`[data-pts="${side}"]`); if (calm() || !v || !e) return; const to = mid(e), b = document.createElement('b'), x = innerWidth / 2, y = innerHeight * 0.47; b.className = 'award'; b.textContent = '+' + v; b.style.cssText = `left:${x}px;top:${y}px`; $('#fx').append(b);
+  b.animate([{ transform: 'translate(-50%,-50%) scale(.3)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.15)', opacity: 1, offset: 0.25 }, { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: 0.55 }, { transform: `translate(calc(-50% + ${to.x - x}px),calc(-50% + ${to.y - y}px)) scale(.5)`, opacity: 0.2 }], { duration: 800, easing: 'ease-in-out', fill: 'both' }).onfinish = () => b.remove();
+  e.animate([{ scale: 1 }, { scale: 1.5 }, { scale: 1 }], { duration: 300, delay: 760, easing: 'cubic-bezier(.3,1.5,.5,1)' });
+}
+function gather(p) { // the cards on the table go to the winner of the trick, or (null) off to the side
+  if (calm()) return; const to = p === null ? { x: innerWidth + 90, y: innerHeight * 0.42 } : seatAt(p), k = app.getBoundingClientRect().width / 390, fx = $('#fx');
+  [...app.querySelectorAll('[data-fly] svg')].forEach((q, i) => { const m = mid(q), g = q.cloneNode(true), w = +q.getAttribute('width') * k, h = +q.getAttribute('height') * k; g.setAttribute('width', w); g.setAttribute('height', h); g.style.cssText = `position:absolute;left:${m.x - w / 2}px;top:${m.y - h / 2}px`; fx.append(g);
+    g.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${(to.x - m.x) * 0.55}px,${(to.y - m.y) * 0.55}px) rotate(${p === null ? 50 : 12}deg) scale(.85)`, opacity: 1, offset: 0.6 }, { transform: `translate(${to.x - m.x}px,${to.y - m.y}px) rotate(${p === null ? 120 : 20}deg) scale(.35)`, opacity: 0 }], { duration: 420, delay: i * 35, easing: 'cubic-bezier(.45,.05,.4,1)', fill: 'both' }).onfinish = () => g.remove(); });
+}
+const pop = (el, frames, ms = 260) => { if (el && !calm()) el.animate(frames, { duration: ms, easing: 'cubic-bezier(.3,1.5,.5,1)' }); };
+let entering = false;
 
 // ---- drawing and moving between screens
 const RUNS = { durak: durakRun, kozel: kozelRun, bridge: bridgeRun };
-let setFor = 'wheel';
+let setFor = 'wheel', shown = null;
 function render() {
   const a = document.activeElement, keep = a && a.dataset && a.dataset.a;
-  app.innerHTML = { main, setup: () => setup(setFor), end, wheel: wheelScr, sudoku: sudokuScr, durak: durakScr, kozel: kozelScr, bridge: bridgeScr, figures }[scr]() + helpBox();
+  app.innerHTML = { main, setup: () => setup(setFor), end, wheel: wheelScr, sudoku: sudokuScr, durak: durakScr, kozel: kozelScr, bridge: bridgeScr, figures }[scr]() + helpBox(); app.className = (entering ? 'enter ' : '') + (modal && modal !== shown ? 'opening' : ''); shown = modal; motion();
   document.body.style.background = getComputedStyle(app.firstElementChild).backgroundColor; if (scr === 'wheel') wheelDraw();
   if (keep) { const e = app.querySelector(`[data-a="${keep}"]`); if (e) e.focus({ preventScroll: true }); }
 }
 const figures = () => `<div class="scr blue">${Object.entries({ ...CAST }).map(([k, n], i) => `<div class="a c" style="left:${20 + (i % 3) * 120}px;top:${60 + ((i / 3) | 0) * 170}px;width:110px">${bust(k, 110)}<b>${n}</b></div>`).join('')}<div class="a c" style="left:260px;top:210px;width:110px">${host(170, 'left:8px;top:0')}<b class="a" style="left:0;right:0;top:172px">Ведущий</b></div>${[0, 1, 2, 3].map((s) => `<div class="a" style="left:${20 + s * 90}px;top:440px">${suit(s, 60, '', s === 0 || s === 3 ? '#fff' : RED)}</div>`).join('')}${[9, 23, 37, 51].map((c, i) => card(c, 80, `position:absolute;left:${20 + i * 90}px;top:540px`)).join('')}</div>`;
-function go(s) { queue = []; busy = auto = false; sel = null; msg = ''; fresh = null; paused = false; modal = null; scr = s; render(); if (RUNS[s]) RUNS[s](); }
+function go(s) { queue = []; busy = auto = false; sel = null; msg = ''; fresh = null; paused = false; modal = null; scr = s; spots = new Map(); handOf = ''; flights.clear(); $('#fx').textContent = ''; entering = !calm(); render(); entering = false; if (s === 'sudoku' && !calm()) [...app.querySelectorAll('.grid .g')].forEach((e, i) => e.animate([{ fontSize: '4px', color: 'transparent' }, { fontSize: '29px', offset: 0.7 }, {}], { duration: 260, delay: 120 + i * 11, fill: 'backwards' })); if (RUNS[s]) RUNS[s](); }
 const MAKE = { wheel: () => Wheel.create(opt('wheel'), rng), sudoku: () => Sudoku.create(opt('sudoku'), rng), durak: durakNew, kozel: kozelNew, bridge: bridgeNew };
 const ACT = {
   home: () => go('main'), mute: () => { mem.mute = !mem.mute; save(); render(); }, open: (g) => { setFor = g; go('setup'); },
   back: () => { if (scr === 'setup') return go('main'); setFor = scr; go('setup'); },
-  set: (g, k, i) => { opt(g)[k] = +i; if (g === 'durak' && mem.opts.durak.deck === 0 && mem.opts.durak.players > 2) mem.opts.durak.players = 2; save(); render(); },
+  set: (g, k, i) => { opt(g)[k] = +i; if (g === 'durak' && mem.opts.durak.deck === 0 && mem.opts.durak.players > 2) mem.opts.durak.players = 2; save(); render(); pop(app.querySelector(`[data-a="set:${g}:${k}:${i}"]`), [{ scale: 0.93 }, { scale: 1.05 }, { scale: 1 }], 240); },
   new: (g) => { mem.cur[g] = MAKE[g](); setFor = g; save(); go(g); }, go: (g) => go(g), menu: () => { modal = 'menu'; save(); render(); }, help: () => { modal = scr === 'setup' ? setFor : scr; render(); }, close: () => { modal = null; render(); },
   harder: (g) => { opt(g).level++; ACT.new(g); }, restart: () => ACT.new('wheel'), pause: () => { paused = !paused; wheelDraw(); }, whint: () => { if (!paused && Wheel.hint(mem.cur.wheel)) { snd.ok(5); save(); wheelDraw(); } },
   cell: (i) => { mem.cur.sudoku.sel = +i; msg = ''; render(); }, num: (d) => sudokuDid(Sudoku.put(mem.cur.sudoku, +d)), notes: () => { const s = mem.cur.sudoku; s.note = !s.note; msg = s.note ? 'Заметки включены' : ''; render(); }, undo: () => { Sudoku.undo(mem.cur.sudoku); msg = 'Ход отменён'; save(); render(); }, shint: () => sudokuDid(Sudoku.hint(mem.cur.sudoku)),
@@ -369,7 +422,7 @@ function dropCard(c, x, y) {
 }
 app.addEventListener('pointerdown', (e) => {
   noClick = false; const el = e.target.closest('.hand [data-a^="pick:"]'); if (!el || drag || modal) return; const L = myCards(); if (!L) return;
-  if (scr === 'durak') autoStop(); drag = { el, id: e.pointerId, c: +el.dataset.a.slice(5), ok: L.includes(+el.dataset.a.slice(5)), x: e.clientX, y: e.clientY, k: app.getBoundingClientRect().width / 390, far: 0, up: 0 };
+  el.getAnimations().forEach((a) => a.cancel()); if (scr === 'durak') autoStop(); drag = { el, id: e.pointerId, c: +el.dataset.a.slice(5), ok: L.includes(+el.dataset.a.slice(5)), x: e.clientX, y: e.clientY, k: app.getBoundingClientRect().width / 390, far: 0, up: 0 };
 });
 addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.id) return; const dx = (e.clientX - drag.x) / drag.k, dy = (e.clientY - drag.y) / drag.k; if (Math.hypot(dx, dy) > 9) drag.far = 1; if (!drag.far) return;
@@ -378,7 +431,7 @@ addEventListener('pointermove', (e) => {
 const letGo = (e) => {
   if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null;
   if (!d.far) { if (scr === 'durak' && e.type === 'pointercancel') durakRun(); return; }
-  noClick = true; if (d.el.isConnected) for (const k of ['transition', 'zIndex', 'translate', 'scale']) d.el.style[k] = '';
+  noClick = true; pulled = e.type === 'pointerup' && d.up && d.ok ? mid(d.el) : null; if (d.el.isConnected) for (const k of ['transition', 'zIndex', 'translate', 'scale']) d.el.style[k] = '';
   if (e.type === 'pointerup' && d.up && myCards()) { if (d.ok) return dropCard(d.c, e.clientX, e.clientY); snd.bad(); say('Этой картой сейчас нельзя'); render(); }
   if (scr === 'durak') durakRun();
 };
