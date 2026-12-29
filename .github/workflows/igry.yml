@@ -1,0 +1,34 @@
+name: Igry
+
+# Deploys «Игры» (folder igry/) — a separate web app: the number wheel, sudoku, «Дурак» and bridge:
+# https://igry.<subdomain>.workers.dev
+# Secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID (the same as for the budget).
+on:
+  push:
+    branches: [main]
+    paths: ["igry/**", ".github/workflows/igry.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: igry
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Rules tests
+        run: for t in "rules.mjs wheel" "rules.mjs sudoku" "rules.mjs durak" "bridge.mjs all"; do node test/$t; done
+      - name: Deploy
+        run: |
+          # every deploy gives the service worker a new version, so the phones pick the update up
+          sed -i "s/const CACHE = \"[^\"]*\"/const CACHE = \"igry-${GITHUB_SHA::8}\"/" public/sw.js
+          npx --yes wrangler@3 deploy
+          sub=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty')
+          echo "Игры: https://igry.$sub.workers.dev" >> "$GITHUB_STEP_SUMMARY"

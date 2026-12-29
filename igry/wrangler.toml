@@ -1,0 +1,8 @@
+# «Игры» — a separate web app for the iPhone home screen: the number wheel, sudoku, «Дурак» and bridge.
+# Static files only: everything runs on the phone. Deployed by .github/workflows/igry.yml → https://igry.<subdomain>.workers.dev
+name = "igry"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
