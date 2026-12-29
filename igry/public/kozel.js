@@ -35,10 +35,17 @@
   const keep = (s, c) => (c === SEVEN ? 36 : top6(s, c) ? 30 : rank(c) === 9 ? 18 + JACK[suit(c)] : pts(c) * 1.4 + (isTrump(s, c) ? 5 : 0) + ORD[rank(c)] * 0.1); // what it hurts to throw away
   const least = (a, f) => a.reduce((x, y) => (f(y) < f(x) ? y : x));
   function wise(s) { // the legal cards without a wasted top one: the seven of spades, the trump six or a higher jack stays in the hand when a lower one does the same job
-    const L = legal(s), p = s.turn, t = s.trick, led = t.length ? group(s, t[0].c) : 4, P = (c) => power(s, c, led), top = L.filter((c) => P(c) >= 90); if (top.length < 2) return L;
-    const w = t.length ? winner(s) : null, v = w ? P(w.c) : -99, ours = w && side(w.p) === side(p), foe = [1, 2, 3].slice(0, 3 - t.length).some((k) => side(p + k) !== side(p)), pot = t.reduce((a, x) => a + pts(x.c), 0), out = [];
+    const L = legal(s), p = s.turn, t = s.trick, led = t.length ? group(s, t[0].c) : 4, P = (c) => power(s, c, led), top = L.filter((c) => P(c) >= 90); if (!top.length || L.length < 2) return L;
+    const w = t.length ? winner(s) : null, v = w ? P(w.c) : -99, ours = w && side(w.p) === side(p), foe = [1, 2, 3].slice(0, 3 - t.length).some((k) => side(p + k) !== side(p)), pot = t.reduce((a, x) => a + pts(x.c), 0), out = [], left = s.hands[p].length;
     for (let q = 0; q < 4; q++) for (let k = 4; k < 13; k++) { const x = q * 13 + k; if (isTrump(s, x) && P(x) >= 90 && !s.played.includes(x) && !s.hands[p].includes(x)) out.push(P(x)); }
-    return L.filter((h) => P(h) < 90 || !top.some((j) => P(j) < P(h) && (P(h) < v || (!foe && (ours || P(j) > v)) || (P(j) > v && (!out.some((x) => x > P(j) && x < P(h)) || (P(h) >= 100 && P(j) < 100 && pot < 15))))));
+    const spare = (h) => { // the two highest against any other card
+      const rest = L.filter((c) => P(c) < P(h)), blank = rest.some((c) => P(c) < 90 && !pts(c)); if (P(h) < 100 || !rest.length) return false;
+      if (P(h) < v) return blank || (ours && rest.some((c) => P(c) < 90)); // it cannot win
+      if (!foe && (ours || rest.some((c) => P(c) > v))) return true; // the trick is ours without it
+      return h === SEVEN && (w ? pot < 8 && left > 2 && blank : left > 3); // the seven of spades waits for points
+    };
+    const keepers = L.filter((h) => !spare(h)), high = keepers.filter((c) => P(c) >= 90);
+    return keepers.filter((h) => P(h) < 90 || !high.some((j) => P(j) < P(h) && (P(h) < v || (!foe && (ours || P(j) > v)) || (P(j) > v && (!out.some((x) => x > P(j) && x < P(h)) || (P(h) >= 100 && P(j) < 100 && pot < 15))))));
   }
   function risky(s) { // may an opponent who is still to play be out of the led suit and have a trump? The first round of a suit is taken as safe
     const led = group(s, s.trick[0].c), p = s.turn; let left = 0;
@@ -63,7 +70,7 @@
   function help(s) { // what every level does for its side when there are points on the table, or -1. Then even a jack, the trump six and the seven of spades are worth spending
     const L = wise(s); if (!s.trick.length) return -1;
     const led = group(s, s.trick[0].c), out = group(s, L[0]) !== led, w = winner(s), v = power(s, w.c, led), ours = side(w.p) === side(s.turn), last = s.trick.length === 3, P = (c) => power(s, c, led);
-    if (out) { const f = feed(s); if (f >= 0) return f; }
+    if (out || v === 110 || (v === 100 && (s.played.includes(SEVEN) || s.hands[s.turn].includes(SEVEN)))) { const f = feed(s); if (f >= 0) return f; } // nothing beats our card: points to it even when following with trumps
     const pot = s.trick.reduce((a, t) => a + pts(t.c), 0), up = L.filter((c) => P(c) > v), rich = up.filter((c) => P(c) < 90 && pts(c)), cheap = () => (rich.length ? least(rich, (c) => -pts(c)) : least(up, P));
     const d = dumps(s); if (d) return d.length > 1 && pts(d[1]) < trumpWorth(s, d[0]) ? d[1] : d[0];
     if (!up.length || pot < 8 || (!out && !(last && !ours && pot >= 10))) return -1;
