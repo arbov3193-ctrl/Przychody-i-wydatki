@@ -31,6 +31,11 @@ if (process.argv[2] === 'levels') {
     assert(![c(3, 10)].includes(go([c(0, 7), c(3, 10), c(3, 6)], c(0, 8))), 'cannot beat it: no gift of points');
     const later = { voids: [0, 0, 0, 1 << 2] }; assert.equal(go([c(0, 'Т'), c(3, 10), c(1, 9)], c(2, 8), later), c(0, 'Т'), 'the last one is out of hearts: guard the ace'); assert.equal(go([c(0, 'Т'), c(3, 10), c(1, 9)], c(2, 8)), c(3, 10), 'a first round: add points');
   }
+  // the opponents help each other in just the same way: the same table seen from every seat gives the same card
+  for (let turn = 0; turn < 4; turn++) for (let level = 0; level < 4; level++) {
+    const at = (k) => (turn + 2 + k) % 4, go = (h, opp, out) => { const hands = [], voids = [0, 0, 0, 0]; hands[at(0)] = [c(1, 6), c(1, 7)]; hands[at(1)] = [c(1, 8), c(1, 'К')]; hands[at(2)] = h; hands[at(3)] = [c(1, 'Т'), c(2, 'К'), c(2, 7)]; if (out) voids[at(3)] = 1 << 2; return K.choose({ ...ex, level, trump: 0, turn, played: [], voids, trick: [{ p: at(0), c: c(2, 'Т') }, { p: at(1), c: opp }], hands }, makeRng(turn), 20); };
+    assert.equal(go([c(0, 'К'), c(0, 'В'), c(3, 10)], c(0, 8)), c(0, 'К')); assert.equal(go([c(0, 'Т'), c(3, 10), c(1, 9)], c(2, 8)), c(3, 10)); assert.equal(go([c(0, 10), c(0, 'В'), c(1, 9)], c(2, 8)), c(0, 10)); assert.equal(go([c(0, 'Т'), c(3, 10), c(1, 9)], c(2, 8), true), c(0, 'Т'));
+  }
   // a lead of the seven of spades asks for trumps
   const lead = (h) => K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 7) }], hands: [[], h] }); assert.deepEqual(lead([c(1, 8), c(3, 'К'), c(0, 'В'), c(2, 6)]), [c(1, 8), c(0, 'В')]); assert.equal(lead([c(3, 'К'), c(2, 6)]).length, 2);
   assert.deepEqual(K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 'Т') }], hands: [[], [c(3, 7), c(3, 6), c(1, 9)]] }), [c(3, 6)], 'on a plain spade the seven of spades is not asked for');
