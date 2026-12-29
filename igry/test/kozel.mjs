@@ -22,6 +22,15 @@ if (process.argv[2] === 'levels') {
     assert.equal(go([c(z, 10), c(t, 'Т'), c(z, low)]), c(z, 10)); let h = [c(z, low), c(t, 8), c(t, 'Д'), c(t, 'К'), c(t, 10), c(t, 'Т'), c(0, 'В'), c(t, 6)]; for (const r of ['Т', 10, 'К', 'Д']) { assert.equal(go(h), c(t, r)); h = h.filter((x) => x !== c(t, r)); }
     assert.equal(K.feed({ ...ex, trump: t, trick: [{ p: 0, c: c(q, 'К') }, { p: 1, c: c(q, 'Т') }], hands: [[], [], [c(t, 'Т')], []] }), -1);
   }
+  // hearts led with the ace, clubs are trumps; the partner has no hearts
+  for (let level = 0; level < 4; level++) for (let i = 0; i < 6; i++) {
+    const go = (h, opp, more = {}) => K.choose({ ...ex, level, trump: 0, played: [], voids: [0, 0, 0, 0], trick: [{ p: 0, c: c(2, 'Т') }, { p: 1, c: opp }], hands: [[c(1, 6), c(1, 7)].slice(0, h.length - 1), [c(1, 8), c(1, 'К')].slice(0, h.length - 1), h, [c(1, 'Т'), c(2, 'К'), c(2, 7), c(2, 9)].slice(0, h.length)], ...more }, makeRng(i), 20);
+    assert.equal(go([c(0, 'К'), c(0, 'В'), c(3, 10)], c(0, 8)), c(0, 'К'), 'the opponent trumped: beat it, with points');
+    assert.equal(go([c(0, 9), c(0, 7), c(3, 10)], c(0, 8)), c(0, 9)); assert.equal(go([c(1, 'В'), c(0, 7), c(3, 10)], c(0, 'Т')), c(1, 'В'), 'a jack over the trump ace');
+    assert.equal(go([c(0, 6), c(0, 7), c(3, 10)], c(3, 'В')), c(0, 6)); assert.equal(go([c(3, 7), c(0, 7), c(3, 10)], c(0, 6)), c(3, 7));
+    assert(![c(3, 10)].includes(go([c(0, 7), c(3, 10), c(3, 6)], c(0, 8))), 'cannot beat it: no gift of points');
+    const later = { voids: [0, 0, 0, 1 << 2] }; assert.equal(go([c(0, 'Т'), c(3, 10), c(1, 9)], c(2, 8), later), c(0, 'Т'), 'the last one is out of hearts: guard the ace'); assert.equal(go([c(0, 'Т'), c(3, 10), c(1, 9)], c(2, 8)), c(3, 10), 'a first round: add points');
+  }
   // a lead of the seven of spades asks for trumps
   const lead = (h) => K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 7) }], hands: [[], h] }); assert.deepEqual(lead([c(1, 8), c(3, 'К'), c(0, 'В'), c(2, 6)]), [c(1, 8), c(0, 'В')]); assert.equal(lead([c(3, 'К'), c(2, 6)]).length, 2);
   assert.deepEqual(K.legal({ trump: 1, turn: 1, trick: [{ p: 0, c: c(3, 'Т') }], hands: [[], [c(3, 7), c(3, 6), c(1, 9)]] }), [c(3, 6)], 'on a plain spade the seven of spades is not asked for');
