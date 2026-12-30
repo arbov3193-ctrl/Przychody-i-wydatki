@@ -158,6 +158,12 @@ export class House extends DurableObject {
       const billsText = billsDue((await s.get("bills")) || [], today()).filter((b) => b.days <= 3).map((b) => `📅 ${b.name} ${b.amount ? zl(b.amount) + " " : ""}${b.days < 0 ? "— просрочено" : b.days === 0 ? "— сегодня" : `— до ${dm(b.due)}`}`).join("\n");
       return json({ wtyText, billsText, inbox: n, inboxSum: total(inbox), spent, budget, left, text, balance: bal.value, free: bal.free, balanceText: `Баланс ${zl(bal.value)} · свободно ${zl(bal.free)}`, leftText: budget ? (left >= 0 ? `Осталось ${zl(left)}` : `Перерасход ${zl(-left)}`) : `Потрачено ${zl(spent)}` });
     }
+    if (url.pathname === "/inbox") {
+      // a declined / failed / cancelled card payment still fires the iPhone Shortcut — never record it as an expense
+      const DECLINE = /(odrzuc|odmow|anulow|nieudan|niepowodzen|niezrealizow|brak.{0,6}(środ|srod)|declin|reject|fail|отклон|отказ|отмен)/i;
+      if (DECLINE.test(`${body.merchant || ""} ${body.text || ""} ${body.note || ""}`))
+        return json({ ok: true, skipped: true, text: "🚫 Платёж отклонён — не записал" });
+    }
     if (url.pathname === "/inbox" && body.text !== undefined && body.amount === undefined) {
       // spoken to Siri: «45 злотых продукты бедронка», «такси 32,50», «12 кафе» → the sum, a category by its word, the rest is the note
       const v = spoken(String(body.text), allCats.filter((c) => !(P && c.hidden)));

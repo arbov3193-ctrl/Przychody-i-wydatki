@@ -148,16 +148,39 @@ function balanceCard() {
   // what we are owed counts as money that will come: it lowers «Необходимо» (it is not on the account yet, so not in «Баланс»)
   const need = bud.total - b.value - (b.owed || 0);
   const inc = (S.inc || []).reduce((a, t) => a + t.amount, 0), out = sums().spent;
-  const mName = MONTHS[Number(month.slice(5)) - 1];
-  return `<div class="card">
-    <div class="bal">
-      <div onclick="openBalance()"><div class="small muted">Баланс ✎ · есть</div><div class="big ${b.value < 0 ? "neg" : ""}">${fmt0(b.value)}</div>${b.owed ? `<div class="owed" onclick="event.stopPropagation();document.getElementById('owed').scrollIntoView({behavior:'smooth'})">(${fmt0(b.owed)} должны вернуть)</div>` : ""}</div>
-      <div onclick="document.getElementById('budget').scrollIntoView({behavior:'smooth'})" style="text-align:right"><div class="small muted">Бюджет · надо</div><div class="big">${fmt0(bud.total)}</div></div>
-    </div>
-    <div class="needline ${need > 0 ? "short" : "ok"}">${need > 0 ? `Необходимо: <b>${fmt0(need)}</b>` : `Хватает · останется <b>${fmt0(-need)}</b>`}${b.owed ? `<div class="small" style="opacity:.8;margin-top:2px">с учётом ${fmt0(b.owed)}, которые должны вернуть</div>` : ""}</div>
-    <div class="row small muted" style="margin-top:6px"><span class="sp">${mName[0].toUpperCase() + mName.slice(1)}: <span class="pos">+${fmt0(inc)}</span> доходы · −${fmt0(out)} расходы</span></div>
-    ${b.start ? "" : `<div class="small muted" style="margin-top:6px">Нажмите «Баланс», чтобы вписать, сколько сейчас на счёте, — дальше он будет считаться сам.</div>`}
+  const pct = inc > 0 ? Math.min(100, Math.round((out / inc) * 100)) : (out > 0 ? 100 : 0);
+  return `<div class="card hero" onclick="openBalance()">
+    <div class="small muted">Баланс · есть ✎</div>
+    <div class="free ${b.value < 0 ? "neg" : ""}">${fmt0(b.value)}</div>
+    ${b.owed ? `<div class="owed" onclick="event.stopPropagation();document.getElementById('owed').scrollIntoView({behavior:'smooth'})">(${fmt0(b.owed)} должны вернуть)</div>` : ""}
+    <div class="needline ${need > 0 ? "short" : "ok"}" onclick="event.stopPropagation();document.getElementById('budget').scrollIntoView({behavior:'smooth'})">${need > 0 ? `Необходимо: <b>${fmt0(need)}</b>` : `Хватает · останется <b>${fmt0(-need)}</b>`}${b.owed ? `<div class="small" style="opacity:.8;margin-top:2px">с учётом ${fmt0(b.owed)}, которые должны вернуть</div>` : ""}</div>
+    <div class="pbar"><i style="width:${pct}%"></i></div>
+    <div class="plab"><span>Потрачено ${fmt0(out)}</span><span>Доход +${fmt0(inc)} · ${pct}%</span></div>
+    ${b.start ? "" : `<div class="small muted" style="margin-top:8px">Нажмите, чтобы вписать, сколько сейчас на счёте, — дальше он считается сам.</div>`}
+  </div>
+  <div class="statchips">
+    <div class="sc" onclick="document.getElementById('budget').scrollIntoView({behavior:'smooth'})"><small>Бюджет · надо</small><b>${fmt0(bud.total)}</b></div>
+    <div class="sc inc"><small>Доходы</small><b>+${fmt0(inc)}</b></div>
+    <div class="sc exp"><small>Расходы</small><b>−${fmt0(out)}</b></div>
   </div>`;
+}
+// donut of this month's spending by category, with a short legend
+const DONUT_COLORS = ["#3f6e5a", "#4d7cff", "#d99a1e", "#8a6cf0", "#2f9a63", "#d64545", "#e0734a", "#39b0c4", "#c25a8a"];
+function spendDonut() {
+  const { by } = sums();
+  const items = S.categories.map((c) => ({ c, sp: by[c.id] || 0 })).filter((x) => x.sp > 0).sort((a, b) => b.sp - a.sp);
+  const other = Object.keys(by).filter((k) => !S.categories.some((c) => c.id === k)).reduce((a, k) => a + by[k], 0);
+  if (other > 0) items.push({ c: { emoji: "📦", name: "Прочее" }, sp: other });
+  const total = items.reduce((a, x) => a + x.sp, 0);
+  if (!total) return "";
+  const r = 52, C = 2 * Math.PI * r, sw = 16; let cum = 0;
+  const segs = items.map((x, i) => {
+    x.col = DONUT_COLORS[i % DONUT_COLORS.length];
+    const frac = x.sp / total, len = frac * C, rot = -90 + cum * 360; cum += frac;
+    return `<circle cx="66" cy="66" r="${r}" fill="none" stroke="${x.col}" stroke-width="${sw}" transform="rotate(${rot} 66 66)" stroke-dasharray="${len.toFixed(1)} ${(C - len).toFixed(1)}"/>`;
+  }).join("");
+  const legend = items.slice(0, 6).map((x) => `<div class="lr"><span class="d" style="background:${x.col}"></span><span class="t">${esc(x.c.name)}</span><span class="p">${Math.round((x.sp / total) * 100)}%</span></div>`).join("");
+  return `<div class="card donutcard"><div class="ring"><svg width="128" height="128" viewBox="0 0 132 132"><circle cx="66" cy="66" r="52" fill="none" stroke="var(--chip)" stroke-width="16"/>${segs}</svg><div class="ctr"><b>${fmt0(total)}</b><small>потрачено</small></div></div><div class="legend">${legend}</div></div>`;
 }
 const noteBtn = (key, has) => `<button class="mini note ${has ? "has" : ""}" onclick="event.stopPropagation();openNote('${key}')" aria-label="Заметка">📝</button>`;
 function needCard() {
@@ -252,9 +275,11 @@ function renderIncome() {
   const sum = list.reduce((a, t) => a + t.amount, 0);
   const by = {};
   for (const t of list) by[t.cat] = (by[t.cat] || 0) + t.amount;
-  let html = monthHeader() + `<div class="card"><div class="small muted">Доходы за ${MONTHS[Number(month.slice(5)) - 1]}</div><div class="big pos">+${fmt0(sum)}</div>
-    ${S.plan.income ? `<div class="small muted">план: ${fmt0(S.plan.income)}</div>` : ""}
-    ${Object.keys(by).length > 1 ? `<div class="small muted" style="margin-top:6px">${Object.entries(by).map(([k, v]) => `${incCat(k).emoji} ${fmt0(v)}`).join(" · ")}</div>` : ""}</div>
+  const plan = S.plan.income || 0, ipct = plan ? Math.min(100, Math.round((sum / plan) * 100)) : 0;
+  let html = monthHeader() + `<div class="card hero"><div class="small muted">Доходы за ${MONTHS[Number(month.slice(5)) - 1]}</div><div class="free pos">+${fmt0(sum)}</div>
+    ${plan ? `<div class="pbar"><i style="width:${ipct}%;background:linear-gradient(90deg,var(--green),color-mix(in srgb,var(--green) 55%,#fff))"></i></div>
+      <div class="plab"><span>План ${fmt0(plan)}</span><span>${ipct}%${sum >= plan ? " · выполнен ✓" : ""}</span></div>` : ""}
+    ${Object.keys(by).length > 1 ? `<div class="small muted" style="margin-top:10px">${Object.entries(by).map(([k, v]) => `${incCat(k).emoji} ${fmt0(v)}`).join(" · ")}</div>` : ""}</div>
     <button class="btn" onclick="openIncome()">＋ Доход</button>`;
   if (!list.length) return (app.innerHTML = html + `<div class="empty">💼<br><br>Зарплата, 800+, подработка, возврат долга — всё, что пришло на счёт. Доходы прибавляются к балансу.</div>`);
   let day = "";
@@ -548,7 +573,7 @@ function renderMonth() {
       <div class="sp"><b>Гарантия «${esc(r.wtyName || r.note || "покупка")}» кончается</b><div class="small muted">${wtyLeft(r.wty)} — чек в «Чеки»</div></div><span>›</span></div>`).join("")}
     ${S.inbox.length ? `<div class="card row" onclick="setTab('inbox')"><span style="font-size:24px">📥</span><div class="sp"><b>${S.inbox.length} ${plural(S.inbox.length, "трата ждёт", "траты ждут", "трат ждут")} категорию</b>
       <div class="small muted">${fmt0(S.inbox.reduce((a, t) => a + t.amount, 0))} — нажмите, чтобы разобрать</div></div><span>›</span></div>` : ""}
-    <h2>По категориям</h2><div class="card">${cats || `<div class="empty">Трат пока нет. Нажмите ＋</div>`}
+    <h2>По категориям</h2>${spendDonut()}<div class="card">${cats || `<div class="empty">Трат пока нет. Нажмите ＋</div>`}
     ${other.map((k) => `<div class="cat" onclick="catHistory('${k}')"><div class="e">${catOf(k).emoji}</div><div class="sp n">${esc(catOf(k).name)}</div><div class="r">${fmt0(by[k])}</div></div>`).join("")}</div>
     ${S.members.length > 1 ? `<h2>Кто тратил</h2><div class="card">${S.members.map((w) => `<div class="cat"><div class="e">👤</div><div class="sp n">${esc(w)}</div><div class="r">${fmt0(S.tx.filter((t) => t.who === w).reduce((a, t) => a + t.amount, 0))}</div></div>`).join("")}</div>` : ""}`;
 }
@@ -565,7 +590,7 @@ function renderInbox() {
     S.inbox.map((t) => {
       const sug = S.rules[shopKey(t.merchant)] || S.rules[(t.merchant || "").toLowerCase()];
       const cats = [...S.categories].sort((a, b) => (a.id === sug ? -1 : b.id === sug ? 1 : 0));
-      return `<div class="card"><div class="row"><div class="sp"><div class="a big" style="font-size:26px">${fmt(t.amount)}</div>
+      return `<div class="card"><div class="row"><div class="sp"><div class="free" style="font-size:28px;letter-spacing:-.5px">${fmt(t.amount)}</div>
         <div class="muted small">${esc(t.merchant || "без названия")} · ${esc(t.who || "")} · ${t.date.slice(8, 10)}.${t.date.slice(5, 7)}</div></div>
         <button class="btn ghost" style="width:auto;margin:0;padding:8px 12px" onclick="dropInbox('${t.id}')">🗑</button></div>
         <div class="chips">${cats.map((c) => `<button class="${c.id === sug ? "sug" : ""}" onclick="sortInbox('${t.id}','${c.id}')">${c.emoji} ${esc(c.name)}</button>`).join("")}<button class="newcat" onclick="sortInboxNew('${t.id}')">＋ Новая</button></div></div>`;
@@ -789,7 +814,10 @@ let histFilter = null;
 let histQuery = "";
 function renderHistory() {
   const queue = LS.get("queue", []);
-  let html = monthHeader() + `<input id="hq" type="search" placeholder="🔍 Поиск: магазин, заметка, сумма" value="${esc(histQuery)}" oninput="histQuery=this.value;$('#hlist').innerHTML=histList()">`;
+  const spent = sums().spent, n = S.tx.length;
+  let html = monthHeader() + `<div class="card hero"><div class="small muted">Потрачено за ${MONTHS[Number(month.slice(5)) - 1]}</div><div class="free">${fmt0(spent)}</div>
+    ${n ? `<div class="small muted">${n} ${plural(n, "операция", "операции", "операций")}</div>` : ""}</div>
+    <input id="hq" type="search" placeholder="🔍 Поиск: магазин, заметка, сумма" value="${esc(histQuery)}" oninput="histQuery=this.value;$('#hlist').innerHTML=histList()">`;
   if (histFilter) html += `<div class="chips"><button onclick="histFilter=null;render()">${catOf(histFilter).emoji} ${esc(catOf(histFilter).name)} ✕</button></div>`;
   if (queue.length) html += `<div class="card small">⏳ Ждут интернета: ${queue.length} (${fmt(queue.reduce((a, t) => a + Number(t.amount), 0))})</div>`;
   app.innerHTML = html + `<div id="hlist">${histList()}</div>`;
@@ -844,6 +872,7 @@ function renderSettings() {
         <li>Выберите <b>«Транзакция»</b> → ваши карты (Erste) → «Запускать сразу»</li>
         <li>Действие <b>«Получить содержимое URL»</b>:<br>URL — ссылка ниже, Метод — <b>POST</b>, Тело запроса — <b>JSON</b></li>
         <li>Поля JSON: <b>amount</b> → «Сумма» (из транзакции), <b>merchant</b> → «Продавец», <b>who</b> → <b>${esc(me || "ваше имя")}</b></li>
+        <li><b>Отклонённые платежи не записываются.</b> Чтобы это работало наверняка, добавьте в JSON ещё одно поле: <b>text</b> → текст уведомления о транзакции. Если в нём есть «Odrzucenie / odmowa / anulowano» — приложение само пропустит такую оплату.</li>
         <li>Готово. Оплатите что-нибудь Apple Pay — трата появится в «Разобрать» или сразу в категории, если магазин знакомый.</li>
         <li>По желанию: ниже добавьте <b>«Получить значение словаря»</b> → ключ <b>text</b> и <b>«Показать уведомление»</b> с этим значением — после оплаты придёт «🛒 Продукты 45,20 zł · осталось 300 zł» (⚠️, если лимит почти кончился).</li>
       </ol>
