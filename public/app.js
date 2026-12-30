@@ -180,7 +180,7 @@ function spendDonut() {
     return `<circle cx="66" cy="66" r="${r}" fill="none" stroke="${x.col}" stroke-width="${sw}" transform="rotate(${rot} 66 66)" stroke-dasharray="${len.toFixed(1)} ${(C - len).toFixed(1)}"/>`;
   }).join("");
   const legend = items.slice(0, 6).map((x) => `<div class="lr"><span class="d" style="background:${x.col}"></span><span class="t">${esc(x.c.name)}</span><span class="p">${Math.round((x.sp / total) * 100)}%</span></div>`).join("");
-  return `<div class="card donutcard"><div class="ring"><svg width="120" height="120" viewBox="0 0 132 132"><circle cx="66" cy="66" r="52" fill="none" stroke="var(--chip)" stroke-width="16"/>${segs}</svg><div class="ctr"><b>${fmt0(total)}</b><small>потрачено</small></div></div><div class="legend">${legend}</div></div>`;
+  return `<div class="card donutcard"><div class="ring"><svg width="128" height="128" viewBox="0 0 132 132"><circle cx="66" cy="66" r="52" fill="none" stroke="var(--chip)" stroke-width="16"/>${segs}</svg><div class="ctr"><b>${fmt0(total)}</b><small>потрачено</small></div></div><div class="legend">${legend}</div></div>`;
 }
 const noteBtn = (key, has) => `<button class="mini note ${has ? "has" : ""}" onclick="event.stopPropagation();openNote('${key}')" aria-label="Заметка">📝</button>`;
 function needCard() {
@@ -275,9 +275,11 @@ function renderIncome() {
   const sum = list.reduce((a, t) => a + t.amount, 0);
   const by = {};
   for (const t of list) by[t.cat] = (by[t.cat] || 0) + t.amount;
-  let html = monthHeader() + `<div class="card"><div class="small muted">Доходы за ${MONTHS[Number(month.slice(5)) - 1]}</div><div class="big pos">+${fmt0(sum)}</div>
-    ${S.plan.income ? `<div class="small muted">план: ${fmt0(S.plan.income)}</div>` : ""}
-    ${Object.keys(by).length > 1 ? `<div class="small muted" style="margin-top:6px">${Object.entries(by).map(([k, v]) => `${incCat(k).emoji} ${fmt0(v)}`).join(" · ")}</div>` : ""}</div>
+  const plan = S.plan.income || 0, ipct = plan ? Math.min(100, Math.round((sum / plan) * 100)) : 0;
+  let html = monthHeader() + `<div class="card hero"><div class="small muted">Доходы за ${MONTHS[Number(month.slice(5)) - 1]}</div><div class="free pos">+${fmt0(sum)}</div>
+    ${plan ? `<div class="pbar"><i style="width:${ipct}%;background:linear-gradient(90deg,var(--green),color-mix(in srgb,var(--green) 55%,#fff))"></i></div>
+      <div class="plab"><span>План ${fmt0(plan)}</span><span>${ipct}%${sum >= plan ? " · выполнен ✓" : ""}</span></div>` : ""}
+    ${Object.keys(by).length > 1 ? `<div class="small muted" style="margin-top:10px">${Object.entries(by).map(([k, v]) => `${incCat(k).emoji} ${fmt0(v)}`).join(" · ")}</div>` : ""}</div>
     <button class="btn" onclick="openIncome()">＋ Доход</button>`;
   if (!list.length) return (app.innerHTML = html + `<div class="empty">💼<br><br>Зарплата, 800+, подработка, возврат долга — всё, что пришло на счёт. Доходы прибавляются к балансу.</div>`);
   let day = "";
@@ -588,7 +590,7 @@ function renderInbox() {
     S.inbox.map((t) => {
       const sug = S.rules[shopKey(t.merchant)] || S.rules[(t.merchant || "").toLowerCase()];
       const cats = [...S.categories].sort((a, b) => (a.id === sug ? -1 : b.id === sug ? 1 : 0));
-      return `<div class="card"><div class="row"><div class="sp"><div class="a big" style="font-size:26px">${fmt(t.amount)}</div>
+      return `<div class="card"><div class="row"><div class="sp"><div class="free" style="font-size:28px;letter-spacing:-.5px">${fmt(t.amount)}</div>
         <div class="muted small">${esc(t.merchant || "без названия")} · ${esc(t.who || "")} · ${t.date.slice(8, 10)}.${t.date.slice(5, 7)}</div></div>
         <button class="btn ghost" style="width:auto;margin:0;padding:8px 12px" onclick="dropInbox('${t.id}')">🗑</button></div>
         <div class="chips">${cats.map((c) => `<button class="${c.id === sug ? "sug" : ""}" onclick="sortInbox('${t.id}','${c.id}')">${c.emoji} ${esc(c.name)}</button>`).join("")}<button class="newcat" onclick="sortInboxNew('${t.id}')">＋ Новая</button></div></div>`;
@@ -812,7 +814,10 @@ let histFilter = null;
 let histQuery = "";
 function renderHistory() {
   const queue = LS.get("queue", []);
-  let html = monthHeader() + `<input id="hq" type="search" placeholder="🔍 Поиск: магазин, заметка, сумма" value="${esc(histQuery)}" oninput="histQuery=this.value;$('#hlist').innerHTML=histList()">`;
+  const spent = sums().spent, n = S.tx.length;
+  let html = monthHeader() + `<div class="card hero"><div class="small muted">Потрачено за ${MONTHS[Number(month.slice(5)) - 1]}</div><div class="free">${fmt0(spent)}</div>
+    ${n ? `<div class="small muted">${n} ${plural(n, "операция", "операции", "операций")}</div>` : ""}</div>
+    <input id="hq" type="search" placeholder="🔍 Поиск: магазин, заметка, сумма" value="${esc(histQuery)}" oninput="histQuery=this.value;$('#hlist').innerHTML=histList()">`;
   if (histFilter) html += `<div class="chips"><button onclick="histFilter=null;render()">${catOf(histFilter).emoji} ${esc(catOf(histFilter).name)} ✕</button></div>`;
   if (queue.length) html += `<div class="card small">⏳ Ждут интернета: ${queue.length} (${fmt(queue.reduce((a, t) => a + Number(t.amount), 0))})</div>`;
   app.innerHTML = html + `<div id="hlist">${histList()}</div>`;

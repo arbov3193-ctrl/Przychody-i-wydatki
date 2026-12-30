@@ -103,9 +103,10 @@ label.keep input{width:18px;height:18px;margin:0;padding:0;flex:none}
 .al-snooze{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
 .al-snooze button{border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;border-radius:16px;padding:16px 6px;font-size:17px;font-weight:700}
 /* new «Месяц» design: hero balance, stat chips, spending donut */
+.free{font-weight:800;line-height:1}
 .hero{padding:20px}
 .hero .small.muted{font-size:14px}
-.hero .free{font-size:44px;font-weight:800;letter-spacing:-1.3px;line-height:1;margin:3px 0 4px}
+.hero .free{font-size:44px;letter-spacing:-1.3px;margin:3px 0 4px}
 .hero .owed{margin-bottom:2px}
 .hero .pbar{height:8px;border-radius:5px;background:var(--chip);overflow:hidden;margin:14px 0 7px}
 .hero .pbar i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 65%,#fff))}
@@ -116,7 +117,7 @@ label.keep input{width:18px;height:18px;margin:0;padding:0;flex:none}
 .statchips .sc b{font-size:17px;font-weight:700;white-space:nowrap}
 .statchips .sc.inc b{color:var(--green)}.statchips .sc.exp b{color:var(--red)}
 .donutcard{display:flex;align-items:center;gap:16px}
-.donutcard .ring{width:120px;height:120px;position:relative;flex:none}
+.donutcard .ring{width:128px;height:128px;position:relative;flex:none}
 .donutcard .ring .ctr{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 .donutcard .ring .ctr b{font-size:17px;font-weight:800;letter-spacing:-.3px}.donutcard .ring .ctr small{color:var(--muted);font-size:11px}
 .legend{flex:1;min-width:0}.legend .lr{display:flex;align-items:center;gap:9px;padding:4px 0;font-size:13px}
